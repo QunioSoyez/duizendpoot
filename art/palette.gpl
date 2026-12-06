@@ -1,0 +1,30 @@
+GIMP Palette
+Name: Duizendpoot
+Columns: 8
+#
+  8   8   8	outline
+255 255 255	white
+222 246 118	green_hi
+187 234  68	green
+146 198  42	green_sh
+104 154  48	green_dk
+ 76 102  61	olive_dk
+ 90 216 210	teal_hi
+ 30 176 176	teal
+ 19 138 144	teal_sh
+ 33 112 107	teal_dk
+ 25  90  84	armor
+ 22  65  57	armor_dk
+ 65 139 120	armor_lt
+121 177 146	armor_pale
+187 207 161	wing
+241 244 238	wing_hi
+240 138  54	orange_hi
+216 102  30	orange
+184  78  18	orange_dk
+165 106  68	brown_lt
+113  72  46	brown
+ 59  42  26	brown_dk
+255   0 255	key
+192   0 192	key_sh
+255 128 255	key_hi

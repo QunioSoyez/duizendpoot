@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="Duizendpoot logo" width="400"></p>
+
 # Duizendpoot
 
 A Tamagotchi-style **desktop pet for Windows**: a little pixel-art centipede ("duizendpoot" is Dutch for centipede) that lives on top of your desktop, wanders over your windows, and needs looking after.

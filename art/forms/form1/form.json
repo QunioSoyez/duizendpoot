@@ -1,0 +1,118 @@
+{
+  "form": 1,
+  "pitch": 4,
+  "base_segments": 6,
+  "max_grown": 10,
+  "head": {
+    "frame": [
+      24,
+      24
+    ],
+    "neck": [
+      21,
+      18
+    ],
+    "anims": {
+      "idle": {
+        "frames": 1,
+        "fps": 0,
+        "loop": false
+      },
+      "blink": {
+        "frames": 2,
+        "fps": 12,
+        "loop": false
+      },
+      "eat": {
+        "frames": 4,
+        "fps": 8,
+        "loop": true
+      },
+      "happy": {
+        "frames": 2,
+        "fps": 6,
+        "loop": true
+      },
+      "sleep": {
+        "frames": 1,
+        "fps": 0,
+        "loop": false
+      },
+      "sulk": {
+        "frames": 2,
+        "fps": 2,
+        "loop": true
+      },
+      "bath": {
+        "frames": 2,
+        "fps": 6,
+        "loop": true
+      }
+    }
+  },
+  "segment": {
+    "frame": [
+      10,
+      18
+    ],
+    "center": [
+      5,
+      7
+    ],
+    "ground_y": 17,
+    "anims": {
+      "walk": {
+        "frames": 6,
+        "fps": 10,
+        "loop": true
+      },
+      "idle": {
+        "frames": 1,
+        "fps": 0,
+        "loop": false
+      }
+    }
+  },
+  "tail": {
+    "frame": [
+      12,
+      14
+    ],
+    "joint": [
+      2,
+      6
+    ],
+    "anims": {
+      "idle": {
+        "frames": 1,
+        "fps": 0,
+        "loop": false
+      },
+      "wag": {
+        "frames": 4,
+        "fps": 8,
+        "loop": true
+      }
+    }
+  },
+  "band_palettes": {
+    "key": [
+      "#ff00ff",
+      "#c000c0",
+      "#ff80ff"
+    ],
+    "sets": [
+      [
+        "#bbea44",
+        "#92c62a",
+        "#def676"
+      ],
+      [
+        "#1eb0b0",
+        "#138a90",
+        "#5ad8d2"
+      ]
+    ]
+  },
+  "real_art": []
+}
