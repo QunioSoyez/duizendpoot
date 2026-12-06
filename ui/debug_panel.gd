@@ -17,7 +17,7 @@ var _status: Label
 func _init() -> void:
 	title = "Duizendpoot debug"
 	always_on_top = true
-	size = Vector2i(380, 470)
+	size = Vector2i(380, 530)
 	close_requested.connect(hide)
 
 
@@ -36,7 +36,8 @@ func refresh() -> void:
 		var s: HSlider = _sliders[n]
 		s.set_value_no_signal(state.meters.get_meter(n))
 		s.tooltip_text = "%.1f" % state.meters.get_meter(n)
-	_happy.text = "Happiness (average): %.1f" % state.meters.happiness()
+	_happy.text = "Happiness (average): %.1f · care XP today %d/%d" % [state.meters.happiness(),
+		state.care.xp_today, state.care.daily_xp_cap]
 	var xm := state.xp_math
 	var f := state.form()
 	_status.text = "XP %d · form %d · segment %d/%d%s · speed %dx" % [state.xp, f,
@@ -120,6 +121,15 @@ func _build() -> void:
 	for f in state.xp_math.form_count():
 		_button(form_row, "Form %d" % f, func() -> void: state.set_xp(state.xp_math.xp_for(f, 0)))
 	_button(form_row, "Full", func() -> void: state.set_xp(state.xp_math.max_xp))
+
+	# Care actions without the toolbar (cooldowns and the daily XP cap still apply)
+	box.add_child(HSeparator.new())
+	var care_row := _row(box, "Care")
+	for a in Care.ACTIONS:
+		_button(care_row, a.capitalize(), func() -> void:
+			if not state.do_care(a):
+				print("Care: %s on cooldown (%.0f s left)" % [a,
+					state.care.cooldown_left(a, state.care_now())]))
 
 	# Time away, save, reset
 	box.add_child(HSeparator.new())

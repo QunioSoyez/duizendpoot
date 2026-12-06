@@ -6,11 +6,14 @@ extends Node
 
 signal xp_changed(xp: int)
 signal meters_changed
+## A care action was done (Feed, Pet, Clean, Play) and earned this much XP.
+signal cared(action: String, xp_gained: int)
 
 var pet_name := "Duizendpoot"
 var xp := 0
 var meters: Meters
 var xp_math: XpMath
+var care: Care
 var store: SaveStore
 var time_scale := 1.0      # debug panel: 1x / 10x / 100x
 var asleep := false        # set by the Sleep interaction (Phase 4)
@@ -28,6 +31,7 @@ var _last_unix := 0.0
 func setup(cfg: ConfigFile, save_path := "user://save.json") -> void:
 	meters = Meters.from_tuning(cfg)
 	xp_math = XpMath.from_tuning(cfg)
+	care = Care.from_tuning(cfg)
 	store = SaveStore.new(save_path)
 	_autosave = float(cfg.get_value("save", "autosave_seconds", _autosave))
 	_gap_seconds = float(cfg.get_value("meters", "gap_seconds", _gap_seconds))
@@ -49,6 +53,9 @@ func _load() -> void:
 	var m: Variant = d.get("meters", {})
 	if m is Dictionary:
 		meters.load_dict(m)
+	var c: Variant = d.get("care", {})
+	if c is Dictionary:
+		care.load_dict(c)
 	var saved_at := float(d.get("saved_at", now))
 	print("Save loaded: %s, XP %d (form %d, segment %d)." % [pet_name, xp, form(), segments()])
 	catch_up(now - saved_at)
@@ -93,6 +100,7 @@ func save_now() -> void:
 		"name": pet_name,
 		"xp": xp,
 		"meters": meters.to_dict(),
+		"care": care.to_dict(),
 		"saved_at": Time.get_unix_time_from_system(),
 	})
 
@@ -115,6 +123,26 @@ func set_xp(value: int) -> void:
 		print("Form %d -> %d (XP %d)" % [old_form, form(), xp])
 	xp_changed.emit(xp)
 	meters_changed.emit()
+
+
+## Care action clock: real seconds since the app started (cooldowns ignore the
+## debug time speed, so 100x doesn't skip them).
+func care_now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
+## Does a care action if it's off cooldown: meters change, XP is added (daily
+## cap applies). Returns false if it was on cooldown.
+func do_care(action: String) -> bool:
+	var gained := care.apply(action, meters, care_now(), Time.get_date_string_from_system())
+	if gained < 0:
+		return false
+	print("Care: %s (+%d XP, %d/%d today)" % [action, gained, care.xp_today, care.daily_xp_cap])
+	if gained > 0:
+		set_xp(xp + gained)
+	meters_changed.emit()
+	cared.emit(action, gained)
+	return true
 
 
 func set_meter(n: String, value: float) -> void:
