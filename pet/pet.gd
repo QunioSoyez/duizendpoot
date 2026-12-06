@@ -1,0 +1,486 @@
+class_name Pet
+extends Window
+## The pet lives in its own small borderless, transparent, always-on-top window
+## that moves with it (design §4). The window is sized to the body, and its
+## clickable shape follows the body, so clicks everywhere else go to the desktop.
+##
+## Behavior (Phase 2): wanders the primary monitor; chases the mouse while the
+## mouse is moving; left-drag picks it up; right-click toggles chasing.
+## Body (trail-follow): segments keep their side-by-side spacing, and each one's
+## height trails the head's path, so the body ripples over "slopes". Turning
+## around flips the whole pet after a short pause.
+
+signal chase_changed(on: bool)
+
+enum State { WANDER, CHASE, TURN, DRAG }
+
+const MARGIN := 2  # art px of empty space around the body inside the window
+
+var tuning: ConfigFile  # set by main before add_child
+var chase_on := true
+var state := State.WANDER
+var rig: PetRig
+
+var _scale := 2
+var _form := 0
+var _grown := 0
+var _facing := -1            # -1 = head on the left (as drawn), 1 = head on the right
+var _anchor := Vector2.ZERO  # head centre in SCREEN px; this is what moves
+var _vel := Vector2.ZERO
+var _area := Rect2i()        # primary monitor work area
+var _win_size := Vector2i.ONE
+var _origin := Vector2.ZERO  # rig (0,0) in the window when facing left (art px)
+var _t := 0.0
+var _layout_timer := 0.0
+var _last_mouse := Vector2.ZERO
+var _mouse_moved_at := -1000.0
+var _grab := Vector2.ZERO
+var _turn_left := 0.0
+var _target := Vector2.ZERO
+var _has_target := false
+var _rest_left := 0.0
+var _leg_clock := 0.0
+var _blink_left := 3.0
+var _shape := PackedVector2Array()
+# Trail: head y recorded against distance walked, so each piece can take the
+# height the head had when it was that far back.
+var _travel := 0.0
+var _hist_s := PackedFloat32Array()
+var _hist_y := PackedFloat32Array()
+
+# Tuning values (read once in _ready).
+var _wander_speed := 45.0
+var _chase_speed := 110.0
+var _accel := 160.0
+var _slow_radius := 60.0
+var _idle_speed := 8.0
+var _flip_speed := 20.0
+var _turn_pause := 0.25
+var _rest_min := 1.0
+var _rest_max := 4.0
+var _min_distance := 120.0
+var _max_dy := 220.0
+var _edge_margin := 0.0
+var _chase_idle := 4.0
+var _stop_distance := 40.0
+var _leg_step := 1
+var _walk_fps := 10.0
+var _max_step := 2
+var _max_offset := 10
+var _bob_amp := 1
+var _bob_speed := 12.0
+var _bob_phase := 0.9
+var _blink_min := 2.5
+var _blink_max := 6.0
+var _outline_shape := true
+var _click_pad := 2.0
+var _layout_seconds := 2.0
+
+
+func _init() -> void:
+	title = "Duizendpoot"
+	borderless = true
+	transparent = true
+	transparent_bg = true
+	always_on_top = true
+	unresizable = true
+	unfocusable = true  # never steals focus, never gets a taskbar button
+
+
+func _ready() -> void:
+	_read_tuning()
+	rig = PetRig.new()
+	add_child(rig)
+	window_input.connect(_on_window_input)
+	_read_area()
+	_anchor = Vector2(_area.position) + Vector2(_area.size) / 2.0
+	_last_mouse = Vector2(DisplayServer.mouse_get_position())
+	_rebuild()
+
+
+# ---------------------------------------------------------------- public
+
+## Grown segments on top of the base body (0..max_grown). Resizes the window.
+func set_grown(n: int) -> void:
+	_grown = clampi(n, 0, rig.max_grown)
+	_rebuild()
+
+
+func get_grown() -> int:
+	return _grown
+
+
+func set_chase(on: bool) -> void:
+	chase_on = on
+	print("Chase mouse: ", on)
+	chase_changed.emit(on)
+
+
+# ---------------------------------------------------------------- setup
+
+func _cfg(section: String, key: String, default: Variant) -> Variant:
+	if tuning == null:
+		return default
+	return tuning.get_value(section, key, default)
+
+
+func _read_tuning() -> void:
+	_scale = maxi(1, int(_cfg("pet", "scale", 2)))
+	_form = int(_cfg("pet", "form", 0))
+	_grown = int(_cfg("pet", "grown_segments", 0))
+	_wander_speed = float(_cfg("movement", "wander_speed", _wander_speed))
+	_chase_speed = float(_cfg("movement", "chase_speed", _chase_speed))
+	_accel = float(_cfg("movement", "accel", _accel))
+	_slow_radius = maxf(1.0, float(_cfg("movement", "slow_radius", _slow_radius)))
+	_idle_speed = float(_cfg("movement", "idle_speed", _idle_speed))
+	_flip_speed = float(_cfg("movement", "flip_speed", _flip_speed))
+	_turn_pause = float(_cfg("movement", "turn_pause", _turn_pause))
+	_rest_min = float(_cfg("wander", "rest_min", _rest_min))
+	_rest_max = float(_cfg("wander", "rest_max", _rest_max))
+	_min_distance = float(_cfg("wander", "min_distance", _min_distance))
+	_max_dy = float(_cfg("wander", "max_dy", _max_dy))
+	_edge_margin = float(_cfg("wander", "edge_margin", _edge_margin))
+	_chase_idle = float(_cfg("chase", "idle_seconds", _chase_idle))
+	_stop_distance = float(_cfg("chase", "stop_distance", _stop_distance))
+	chase_on = bool(_cfg("chase", "enabled", true))
+	_leg_step = int(_cfg("body", "leg_phase_step", _leg_step))
+	_walk_fps = float(_cfg("body", "walk_fps", _walk_fps))
+	_max_step = int(_cfg("body", "max_step", _max_step))
+	_max_offset = int(_cfg("body", "max_offset", _max_offset))
+	_bob_amp = int(_cfg("body", "bob_amp", _bob_amp))
+	_bob_speed = float(_cfg("body", "bob_speed", _bob_speed))
+	_bob_phase = float(_cfg("body", "bob_phase", _bob_phase))
+	_blink_min = float(_cfg("body", "blink_min", _blink_min))
+	_blink_max = float(_cfg("body", "blink_max", _blink_max))
+	_outline_shape = str(_cfg("window", "click_shape", "outline")) != "box"
+	_click_pad = float(_cfg("window", "click_pad", _click_pad))
+	_layout_seconds = float(_cfg("window", "layout_seconds", _layout_seconds))
+
+
+func _read_area() -> void:
+	var fresh := DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen())
+	if fresh != _area:
+		_area = fresh
+		print("Pet area (primary work area): ", _area)
+
+
+## Builds the body for the current form + segments, then sizes the window to it.
+## The head stays where it is on screen.
+func _rebuild() -> void:
+	rig.build(_form, 0)  # loads form.json so max_grown is known
+	_grown = clampi(_grown, 0, rig.max_grown)
+	rig.build(_form, rig.base_segments + _grown)
+	var flat := rig.flat_rect()
+	var pad_y := _max_offset + _bob_amp + MARGIN
+	var win_art := Vector2(flat.size.x + 2 * MARGIN, flat.size.y + 2 * pad_y)
+	_origin = Vector2(MARGIN - flat.position.x, pad_y - flat.position.y)
+	_win_size = Vector2i((win_art * _scale).ceil())
+	size = _win_size
+	_apply_facing()
+	_reset_trail()
+	_shape = PackedVector2Array()
+	_place_window()
+	print("Pet built: form %d, %d + %d segments, window %s" % [_form,
+		rig.base_segments, _grown, _win_size])
+
+
+func _apply_facing() -> void:
+	if _facing < 0:
+		rig.scale = Vector2(_scale, _scale)
+		rig.position = _origin * _scale
+	else:
+		rig.scale = Vector2(-_scale, _scale)
+		rig.position = Vector2(_win_size.x - _origin.x * _scale, _origin.y * _scale)
+
+
+## Art point (rig space) -> window px.
+func _to_win(p: Vector2) -> Vector2:
+	return rig.position + rig.scale * p
+
+
+func _head_local() -> Vector2:
+	return _to_win(rig.head_center())
+
+
+# ---------------------------------------------------------------- per frame
+
+func _process(delta: float) -> void:
+	_t += delta
+	_layout_timer += delta
+	if _layout_timer >= _layout_seconds:
+		_layout_timer = 0.0
+		_read_area()
+
+	var mouse := Vector2(DisplayServer.mouse_get_position())
+	if mouse.distance_squared_to(_last_mouse) > 4.0:
+		_last_mouse = mouse
+		_mouse_moved_at = _t
+
+	match state:
+		State.DRAG:
+			_anchor = mouse + _grab
+			_vel = Vector2.ZERO
+		State.TURN:
+			_turn_left -= delta
+			if _turn_left <= 0.0:
+				_flip()
+				state = State.WANDER
+		_:
+			_steer(delta, mouse)
+
+	_clamp_to_area()
+	_place_window()
+	_animate(delta)
+
+
+func _steer(delta: float, mouse: Vector2) -> void:
+	var chasing := chase_on and _t - _mouse_moved_at < _chase_idle
+	state = State.CHASE if chasing else State.WANDER
+	var want := Vector2.ZERO
+	if chasing:
+		_has_target = false
+		_rest_left = 0.0
+		want = _arrive(mouse, _chase_speed, _stop_distance)
+	elif _rest_left > 0.0:
+		_rest_left -= delta
+	else:
+		if not _has_target:
+			_target = _pick_wander_target()
+			_has_target = true
+		if _anchor.distance_to(_target) <= 6.0:
+			_has_target = false
+			_rest_left = randf_range(_rest_min, _rest_max)
+		else:
+			want = _arrive(_target, _wander_speed, 0.0)
+	_vel = _vel.move_toward(want, _accel * delta)
+
+	# Moving backwards (tail first)? Stop and turn around.
+	if _vel.x * _facing < -_flip_speed:
+		state = State.TURN
+		_turn_left = _turn_pause
+		_vel = Vector2.ZERO
+		return
+	var step := _vel * delta
+	_anchor += step
+	_record_trail(step.length())
+
+
+## Velocity toward a point that eases off within slow_radius of the stop distance.
+func _arrive(to: Vector2, top_speed: float, stop: float) -> Vector2:
+	var d := to - _anchor
+	var dist := d.length()
+	if dist <= stop or dist < 0.01:
+		return Vector2.ZERO
+	var k := clampf((dist - stop) / _slow_radius, 0.15, 1.0)
+	return d / dist * top_speed * k
+
+
+func _pick_wander_target() -> Vector2:
+	var r := _anchor_range()
+	var p := _anchor
+	for i in 12:
+		p = Vector2(randf_range(r.position.x, r.end.x),
+			clampf(_anchor.y + randf_range(-_max_dy, _max_dy), r.position.y, r.end.y))
+		if p.distance_to(_anchor) >= _min_distance:
+			break
+	return p
+
+
+func _flip() -> void:
+	var win_pos := Vector2(position)
+	_facing = -_facing
+	_apply_facing()
+	_anchor = win_pos + _head_local()  # window stays put; the body mirrors inside it
+	_vel = Vector2.ZERO
+	_reset_trail()
+	_shape = PackedVector2Array()
+
+
+## Where the head centre may go so the whole window stays on the primary screen.
+func _anchor_range() -> Rect2:
+	var hl := _head_local()
+	var m := Vector2(_edge_margin, _edge_margin)
+	var lo := Vector2(_area.position) + hl + m
+	var hi := Vector2(_area.end) - (Vector2(_win_size) - hl) - m
+	return Rect2(lo, (hi - lo).max(Vector2.ZERO))
+
+
+func _clamp_to_area() -> void:
+	var r := _anchor_range()
+	var c := _anchor.clamp(r.position, r.end)
+	if c.x != _anchor.x:
+		_vel.x = 0.0
+		_has_target = _has_target and state != State.WANDER
+	if c.y != _anchor.y:
+		_vel.y = 0.0
+	_anchor = c
+
+
+func _place_window() -> void:
+	position = Vector2i((_anchor - _head_local()).round())
+	if size != _win_size:
+		size = _win_size  # Windows can resize a window behind our back; put it back
+
+
+func _animate(delta: float) -> void:
+	var speed := _vel.length()
+	var walking := speed > _idle_speed
+	if state == State.DRAG:
+		_leg_clock += delta * _walk_fps * 1.5  # legs wiggle while held
+	elif walking:
+		_leg_clock += delta * _walk_fps * clampf(speed / _wander_speed, 0.5, 2.5)
+	rig.set_legs(_leg_clock, walking or state == State.DRAG, _leg_step)
+
+	var offsets := _body_offsets()
+	_update_click_shape(offsets)
+	if walking:
+		for k in offsets.size():
+			offsets[k] += roundi(sin(_t * _bob_speed - k * _bob_phase) * _bob_amp)
+	rig.apply_pose(offsets)
+
+	_blink_left -= delta
+	if _blink_left <= 0.0:
+		_blink_left = randf_range(_blink_min, _blink_max)
+		if rig.head.animation == &"head_idle":
+			rig.play_head("blink")
+
+
+# ---------------------------------------------------------------- trail-follow body
+
+func _reset_trail() -> void:
+	_hist_s = PackedFloat32Array([_travel - 100000.0, _travel])
+	_hist_y = PackedFloat32Array([_anchor.y, _anchor.y])
+
+
+func _record_trail(step_len: float) -> void:
+	if step_len <= 0.0:
+		return
+	_travel += step_len
+	if _travel - _hist_s[_hist_s.size() - 1] >= 1.0:
+		_hist_s.append(_travel)
+		_hist_y.append(_anchor.y)
+	# Forget what's further back than the tail needs (keep one entry past it).
+	var keep_from := _travel - rig.piece_distance(rig.piece_count() - 1) * _scale - 8.0
+	var cut := 0
+	while cut + 1 < _hist_s.size() and _hist_s[cut + 1] < keep_from:
+		cut += 1
+	if cut > 0:
+		_hist_s = _hist_s.slice(cut)
+		_hist_y = _hist_y.slice(cut)
+
+
+func _y_at(s: float) -> float:
+	for i in range(_hist_s.size() - 1, -1, -1):
+		if _hist_s[i] <= s:
+			if i + 1 < _hist_s.size():
+				var span := _hist_s[i + 1] - _hist_s[i]
+				var f := (s - _hist_s[i]) / span if span > 0.0 else 0.0
+				return lerpf(_hist_y[i], _hist_y[i + 1], f)
+			return _hist_y[i]
+	return _hist_y[0]
+
+
+## Each piece's up/down offset (art px): the head's height when it was that far
+## back, limited so neighbours never step more than max_step apart.
+func _body_offsets() -> PackedInt32Array:
+	var n := rig.piece_count()
+	var out := PackedInt32Array()
+	out.resize(n)
+	var prev := 0
+	for k in range(1, n):
+		var back := rig.piece_distance(k) * _scale
+		var raw := roundi((_y_at(_travel - back) - _anchor.y) / _scale)
+		var dy := clampi(raw, prev - _max_step, prev + _max_step)
+		dy = clampi(dy, -_max_offset, _max_offset)
+		out[k] = dy
+		prev = dy
+	return out
+
+
+# ---------------------------------------------------------------- clickable shape
+
+## On Windows the clickable shape also clips drawing, so it must cover every
+## drawn pixel: it's traced around the pieces' frames, padded for the bob.
+## Only re-sent to Windows when it actually changes.
+func _update_click_shape(offsets: PackedInt32Array) -> void:
+	var pts: PackedVector2Array
+	if _outline_shape:
+		pts = _outline(offsets, _click_pad + _bob_amp * _scale)
+	else:
+		pts = PackedVector2Array([Vector2.ZERO, Vector2(_win_size.x, 0),
+			Vector2(_win_size), Vector2(0, _win_size.y)])
+	if pts != _shape:
+		_shape = pts
+		mouse_passthrough_polygon = pts
+
+
+func _outline(offsets: PackedInt32Array, pad: float) -> PackedVector2Array:
+	var rects: Array[Rect2] = []
+	var xs: Array[float] = []
+	for k in rig.piece_count():
+		var r := rig.piece_rect(k, offsets[k])
+		var a := _to_win(r.position)
+		var b := _to_win(r.end)
+		var wr := Rect2(a, b - a).abs()
+		rects.append(wr)
+		xs.append(wr.position.x)
+		xs.append(wr.end.x)
+	xs.sort()
+	# One column per gap between frame edges: top = highest frame top there,
+	# bottom = lowest frame bottom. Walk the tops left to right, bottoms back.
+	var top := PackedVector2Array()
+	var bottom := PackedVector2Array()
+	for i in xs.size() - 1:
+		var x0 := xs[i]
+		var x1 := xs[i + 1]
+		if x1 - x0 < 0.5:
+			continue
+		var mid := (x0 + x1) / 2.0
+		var y_top := INF
+		var y_bot := -INF
+		for wr in rects:
+			if wr.position.x <= mid and mid <= wr.end.x:
+				y_top = minf(y_top, wr.position.y)
+				y_bot = maxf(y_bot, wr.end.y)
+		if y_top == INF:
+			continue
+		top.append(Vector2(x0, y_top - pad))
+		top.append(Vector2(x1, y_top - pad))
+		bottom.append(Vector2(x0, y_bot + pad))
+		bottom.append(Vector2(x1, y_bot + pad))
+	if top.is_empty():
+		return PackedVector2Array()
+	var last := top.size() - 1
+	top[0] = top[0] - Vector2(pad, 0)
+	bottom[0] = bottom[0] - Vector2(pad, 0)
+	top[last] = top[last] + Vector2(pad, 0)
+	bottom[last] = bottom[last] + Vector2(pad, 0)
+	bottom.reverse()
+	var all := top + bottom
+	var lim := Vector2(_win_size)
+	var out := PackedVector2Array()
+	for p in all:
+		var q := p.clamp(Vector2.ZERO, lim).round()
+		if out.is_empty() or out[out.size() - 1] != q:
+			out.append(q)
+	return out
+
+
+# ---------------------------------------------------------------- input
+
+func _on_window_input(event: InputEvent) -> void:
+	# Only clicks inside the clickable shape reach this window.
+	var mb := event as InputEventMouseButton
+	if mb == null:
+		return
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		if mb.pressed:
+			state = State.DRAG
+			_grab = _anchor - Vector2(DisplayServer.mouse_get_position())
+			_has_target = false
+		elif state == State.DRAG:
+			state = State.WANDER
+			_rest_left = randf_range(_rest_min, _rest_max)
+			_reset_trail()
+	elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+		set_chase(not chase_on)
