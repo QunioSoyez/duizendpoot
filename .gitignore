@@ -1,0 +1,18 @@
+# Godot 4 cache / editor data (regenerated automatically)
+.godot/
+.import/
+*.translation
+
+# Godot export credentials (passwords/keystores live here in Godot 4)
+export_credentials.cfg
+
+# Build output (exported .exe/.pck and installers go here, then to GitHub Releases)
+build/
+dist/
+*.tmp
+
+# Windows / editor junk
+Thumbs.db
+desktop.ini
+.vscode/
+*.swp
