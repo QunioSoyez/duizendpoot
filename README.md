@@ -2,7 +2,7 @@
 
 A Tamagotchi-style **desktop pet for Windows**: a little pixel-art centipede ("duizendpoot" is Dutch for centipede) that lives on top of your desktop, wanders over your windows, and needs looking after.
 
-Feed it, pet it, clean it, play with it and put it to sleep. With good care it earns XP and evolves through 5 forms. If you neglect it, it sulks in its log and can de-evolve.
+Feed it, pet it, clean it, play with it and put it to sleep. With good care it earns XP, grows new body segments and evolves through 3 forms. If you neglect it, it sulks in its log, loses segments and can de-evolve.
 
 > **Status:** early development. Nothing to install yet.
 
