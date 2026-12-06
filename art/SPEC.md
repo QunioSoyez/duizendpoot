@@ -1,6 +1,6 @@
 # Duizendpoot — Sprite Sheet Spec
 
-> Last updated: December 6, 2026 (v1 — Phase 1).
+> Last updated: December 6, 2026 (v1.1 — Phase 1: drop-in steps in §10; form 0 head frame is 20×22).
 > Design: `duizendpoot-design.md` §5.4 (growth) and §6 (art) in the wiki folder.
 > All sizes are in **art pixels** (the size the art is drawn at). On screen everything is shown at exactly **2×** (or 3× with the Pet size tray option).
 > Numbers marked *(starting)* may shift by a pixel or two when form 0 is cut from its reference. The final numbers live in each form's `form.json`, not in code.
@@ -213,8 +213,15 @@ Before the real art exists, every file in §7 gets a **placeholder** with the ex
 
 ## 10. Dropping in real art
 
-1. Edit the piece in `art\_source\formN\` (LibreSprite or Aseprite).
-2. Export it as a PNG strip with the **same file name and frame size** into `art\forms\formN\`, replacing the placeholder.
-3. If the frame count or FPS changed, update `form.json`.
-4. Run the SpriteFrames builder in `tools\` (steps written in Phase 1).
-5. Run the app and check it.
+1. Edit the piece in `art\_source\formN\` (LibreSprite or Aseprite, with `art\palette.gpl` loaded).
+2. Export it as a PNG strip with the **same file name and frame size** into `art\forms\formN\`, replacing the placeholder. Segment art stays in the magenta key colors.
+3. If the frame count or FPS changed, update `form.json`. Add the file to `real_art` in `form.json` so the scripts and preview know it's real.
+4. **Once a piece is hand-edited, don't rerun `tools\art\build_art.py` into the repo**: it would overwrite that file with the generated version.
+5. From the repo root, import the new PNGs, then rebuild the SpriteFrames:
+   ```powershell
+   # Import new/changed PNGs without opening the editor
+   C:\games\GODOT\Godot_v4.6.2-stable_win64_console.exe --headless --path . --import
+   # Rebuild art/forms/formN/formN_frames.tres (fails loudly if a sheet doesn't match form.json)
+   C:\games\GODOT\Godot_v4.6.2-stable_win64_console.exe --headless --path . --script res://tools/build_sprite_frames.gd
+   ```
+6. Check it: `C:\games\GODOT\Godot_v4.6.2-stable_win64_console.exe --path . res://spike/art_test.tscn` (form 0; change `FORM` at the top of `spike\art_test.gd` for others). Segment sheets show magenta in the gallery row; that's normal, only the assembled pet is recolored.
