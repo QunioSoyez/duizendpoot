@@ -1,6 +1,6 @@
 extends Node2D
-## THROWAWAY Phase 0 spike (v3): system tray icon, hiding the taskbar button,
-## and display scaling. The pet lives in its OWN child Window (like the real app
+## THROWAWAY Phase 0 spike (v3 + v4): system tray icon, hiding the taskbar button,
+## display scaling, and (v4) roaming across ALL monitors with mixed scale. The pet lives in its OWN child Window (like the real app
 ## will); the main (root) window is made unfocusable and tucked out of the way.
 ##
 ## Variants (user args after "--"):
@@ -26,7 +26,10 @@ var pet_view: PetView
 var tray: StatusIndicator
 var tray_menu: PopupMenu
 var pet_screen := Vector2.ZERO   # pet centre in SCREEN coordinates
-var area := Rect2i()             # primary monitor work area
+var area := Rect2i()             # primary monitor work area (root window tuck spot)
+var screens: Array[Rect2i] = []  # usable rect of every monitor (v4)
+var layout_timer := 0.0
+var last_screen := -1
 var chasing := true
 var dragging := false
 var print_timer := 0.0
@@ -52,6 +55,7 @@ func _ready() -> void:
 	print("Spike v3 started. Options: ", opts)
 	area = DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen())
 	pet_screen = Vector2(area.position + area.size / 2)
+	_read_layout(true)
 	Engine.max_fps = 60
 	_make_pet_window()
 	_make_tray()
@@ -191,6 +195,52 @@ func _print_scale_info() -> void:
 	print("native windows: ", DisplayServer.get_window_list())
 
 
+func _read_layout(verbose := false) -> void:
+	# v4: re-read every monitor's usable area (also catches scale changes while running).
+	var fresh: Array[Rect2i] = []
+	for i in DisplayServer.get_screen_count():
+		fresh.append(DisplayServer.screen_get_usable_rect(i))
+	if fresh != screens or verbose:
+		screens = fresh
+		print("--- Screen layout (%d screens, primary %d) ---" % [screens.size(),
+			DisplayServer.get_primary_screen()])
+		for i in screens.size():
+			print("  screen %d: usable %s  dpi %d" % [i, screens[i], DisplayServer.screen_get_dpi(i)])
+
+
+func _screen_at(p: Vector2) -> int:
+	for i in screens.size():
+		if Rect2(screens[i]).has_point(p):
+			return i
+	return -1
+
+
+func _keep_on_a_screen(p: Vector2, fallback: Vector2) -> Vector2:
+	# The pet may go anywhere a real screen is. It only keeps back from an edge when
+	# there's no screen on the other side of that edge (the outer edges of the desk),
+	# so it can cross freely between monitors that touch.
+	var half := Vector2(WIN_SIZE) / 2.0
+	var i := _screen_at(p)
+	if i == -1:
+		# In a gap between monitors (or off the desk): pull it onto the screen under
+		# the cursor (or the primary screen).
+		i = _screen_at(fallback)
+		if i == -1:
+			i = DisplayServer.get_primary_screen()
+		var rr := Rect2(screens[i])
+		return p.clamp(rr.position + half, rr.end - half)
+	var r := Rect2(screens[i])
+	if _screen_at(Vector2(p.x + half.x, p.y)) == -1:
+		p.x = minf(p.x, r.end.x - half.x)
+	if _screen_at(Vector2(p.x - half.x, p.y)) == -1:
+		p.x = maxf(p.x, r.position.x + half.x)
+	if _screen_at(Vector2(p.x, p.y + half.y)) == -1:
+		p.y = minf(p.y, r.end.y - half.y)
+	if _screen_at(Vector2(p.x, p.y - half.y)) == -1:
+		p.y = maxf(p.y, r.position.y + half.y)
+	return p
+
+
 func _process(delta: float) -> void:
 	var mouse_screen := Vector2(DisplayServer.mouse_get_position())
 	if dragging:
@@ -200,10 +250,22 @@ func _process(delta: float) -> void:
 		if to.length() > STOP_DIST:
 			pet_screen += to.normalized() * minf(220.0 * delta, to.length())
 
-	var half := Vector2(WIN_SIZE) / 2.0
-	pet_screen = pet_screen.clamp(Vector2(area.position) + half,
-		Vector2(area.position + area.size) - half)
+	layout_timer += delta
+	if layout_timer >= 2.0:
+		layout_timer = 0.0
+		_read_layout()
+	pet_screen = _keep_on_a_screen(pet_screen, mouse_screen)
 	pet_win.position = Vector2i(pet_screen) - WIN_SIZE / 2
+
+	var now_screen := _screen_at(pet_screen)
+	if now_screen != last_screen:
+		print("Pet now on screen %d (dpi %d). pet window size: %s" % [now_screen,
+			DisplayServer.screen_get_dpi(maxi(now_screen, 0)), pet_win.size])
+		last_screen = now_screen
+	if pet_win.size != WIN_SIZE:
+		# Windows may resize a window when it crosses to a monitor with another scale.
+		print("Windows resized the pet window to %s; setting it back to %s" % [pet_win.size, WIN_SIZE])
+		pet_win.size = WIN_SIZE
 
 	_poll_tool_window_helper()
 	print_timer += delta
