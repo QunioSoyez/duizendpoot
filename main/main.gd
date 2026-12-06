@@ -1,5 +1,6 @@
 extends Node
-## App entry point. Sets up the tray icon and hides Godot's main window
+## App entry point. Loads the game state (save + time away), creates the pet,
+## the meters panel and (dev builds) the debug panel, sets up the tray icon, and hides Godot's main window
 ## (shrunk to 1x1, click-through, "tool window" style so it has no taskbar
 ## button or Alt+Tab entry; design §4). The pet lives in its own child window.
 ## Run from the repo root:
@@ -8,9 +9,12 @@ extends Node
 const TUNING_PATH := "res://tuning.cfg"
 const TRAY_ICON := "res://spike/tray_icon.png"  # until the real app icon (Phase 7)
 
-enum Menu { TOGGLE_PET, CHASE, ADD_SEGMENT, REMOVE_SEGMENT, QUIT }
+enum Menu { TOGGLE_PET, METERS, CHASE, DEBUG, QUIT }
 
+var state: GameState
 var pet: Pet
+var meters_panel: MetersPanel
+var debug_panel: DebugPanel
 var tray: StatusIndicator
 var tray_menu: PopupMenu
 var toolwin_proc := {}  # PowerShell helper (stdio, stderr, pid) while it runs
@@ -23,16 +27,47 @@ func _ready() -> void:
 		push_warning("Couldn't read %s (error %d); using built-in defaults." % [TUNING_PATH, err])
 	Engine.max_fps = int(tuning.get_value("window", "max_fps", 60))
 
+	state = GameState.new()
+	state.name = "GameState"
+	state.setup(tuning)
+	add_child(state)
+
 	pet = Pet.new()
 	pet.tuning = tuning
+	pet.start_form = state.form()
+	pet.start_grown = state.segments()
 	add_child(pet)
+	state.xp_changed.connect(func(_xp: int) -> void: pet.set_body(state.form(), state.segments()))
+
+	meters_panel = MetersPanel.new()
+	meters_panel.state = state
+	meters_panel.visible = false
+	add_child(meters_panel)
+	pet.clicked.connect(_toggle_meters)
+	meters_panel.close_pressed.connect(_toggle_meters)
+
+	if OS.is_debug_build():
+		debug_panel = DebugPanel.new()
+		debug_panel.state = state
+		debug_panel.visible = false
+		add_child(debug_panel)
+
 	_make_tray()
 	pet.chase_changed.connect(_on_chase_changed)
 	_tuck_root_window.call_deferred()
 
 
 func _process(_delta: float) -> void:
+	if meters_panel.visible:
+		meters_panel.follow(pet.screen_rect(), pet.roam_area())
 	_poll_tool_window_helper()
+
+
+func _toggle_meters() -> void:
+	meters_panel.visible = not meters_panel.visible and pet.visible
+	if meters_panel.visible:
+		meters_panel.refresh()
+		meters_panel.follow(pet.screen_rect(), pet.roam_area())
 
 
 # ---------------------------------------------------------------- tray
@@ -40,13 +75,12 @@ func _process(_delta: float) -> void:
 func _make_tray() -> void:
 	tray_menu = PopupMenu.new()
 	tray_menu.add_item("Hide pet", Menu.TOGGLE_PET)
+	tray_menu.add_item("Meters", Menu.METERS)
 	tray_menu.add_check_item("Chase mouse", Menu.CHASE)
 	tray_menu.set_item_checked(tray_menu.get_item_index(Menu.CHASE), pet.chase_on)
-	if OS.is_debug_build():
-		# Dev-only until the Phase 3 debug panel.
-		tray_menu.add_separator("Debug")
-		tray_menu.add_item("+ segment", Menu.ADD_SEGMENT)
-		tray_menu.add_item("- segment", Menu.REMOVE_SEGMENT)
+	if debug_panel != null:
+		tray_menu.add_separator()
+		tray_menu.add_item("Debug panel", Menu.DEBUG)
 	tray_menu.add_separator()
 	tray_menu.add_item("Quit", Menu.QUIT)
 	tray_menu.id_pressed.connect(_on_menu)
@@ -64,15 +98,20 @@ func _on_menu(id: int) -> void:
 	match id:
 		Menu.TOGGLE_PET:
 			pet.visible = not pet.visible
+			if not pet.visible:
+				meters_panel.visible = false
 			tray_menu.set_item_text(tray_menu.get_item_index(Menu.TOGGLE_PET),
 				"Hide pet" if pet.visible else "Show pet")
+		Menu.METERS:
+			_toggle_meters()
 		Menu.CHASE:
 			pet.set_chase(not pet.chase_on)
-		Menu.ADD_SEGMENT:
-			pet.set_grown(pet.get_grown() + 1)
-		Menu.REMOVE_SEGMENT:
-			pet.set_grown(pet.get_grown() - 1)
+		Menu.DEBUG:
+			var area := pet.roam_area()
+			debug_panel.position = area.position + (area.size - debug_panel.size) / 2
+			debug_panel.show()
 		Menu.QUIT:
+			state.save_now()
 			get_tree().quit()
 
 

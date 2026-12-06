@@ -4,19 +4,25 @@ extends Window
 ## that moves with it (design §4). The window is sized to the body, and its
 ## clickable shape follows the body, so clicks everywhere else go to the desktop.
 ##
-## Behavior (Phase 2): wanders the primary monitor; chases the mouse while the
-## mouse is moving; left-drag picks it up; right-click toggles chasing.
+## Behavior: wanders the primary monitor; chases the mouse while the mouse is
+## moving; left-drag picks it up; a quick left-click (no drag) emits `clicked`
+## (opens the meters panel); right-click toggles chasing.
 ## Body (trail-follow): segments keep their side-by-side spacing, and each one's
 ## height trails the head's path, so the body ripples over "slopes". Turning
 ## around flips the whole pet after a short pause.
 
 signal chase_changed(on: bool)
+signal clicked
+
+const CLICK_SLOP := 4.0  # screen px the mouse may move during a click before it counts as a drag
 
 enum State { WANDER, CHASE, TURN, DRAG }
 
 const MARGIN := 2  # art px of empty space around the body inside the window
 
 var tuning: ConfigFile  # set by main before add_child
+var start_form := 0     # set by main before add_child (from the save's XP)
+var start_grown := 0
 var chase_on := true
 var state := State.WANDER
 var rig: PetRig
@@ -35,6 +41,8 @@ var _layout_timer := 0.0
 var _last_mouse := Vector2.ZERO
 var _mouse_moved_at := -1000.0
 var _grab := Vector2.ZERO
+var _press_mouse := Vector2.ZERO
+var _drag_moved := false
 var _turn_left := 0.0
 var _target := Vector2.ZERO
 var _has_target := false
@@ -100,14 +108,23 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- public
 
-## Grown segments on top of the base body (0..max_grown). Resizes the window.
-func set_grown(n: int) -> void:
-	_grown = clampi(n, 0, rig.max_grown)
+## Form and grown segments (on top of the base body). Rebuilds the body and
+## resizes the window only when something changed.
+func set_body(form: int, grown: int) -> void:
+	if form == _form and grown == _grown:
+		return
+	_form = form
+	_grown = grown
 	_rebuild()
 
 
-func get_grown() -> int:
-	return _grown
+## The pet window on screen, and the area it may roam (primary work area).
+func screen_rect() -> Rect2i:
+	return Rect2i(position, size)
+
+
+func roam_area() -> Rect2i:
+	return _area
 
 
 func set_chase(on: bool) -> void:
@@ -126,8 +143,8 @@ func _cfg(section: String, key: String, default: Variant) -> Variant:
 
 func _read_tuning() -> void:
 	_scale = maxi(1, int(_cfg("pet", "scale", 2)))
-	_form = int(_cfg("pet", "form", 0))
-	_grown = int(_cfg("pet", "grown_segments", 0))
+	_form = start_form
+	_grown = start_grown
 	_wander_speed = float(_cfg("movement", "wander_speed", _wander_speed))
 	_chase_speed = float(_cfg("movement", "chase_speed", _chase_speed))
 	_accel = float(_cfg("movement", "accel", _accel))
@@ -218,7 +235,10 @@ func _process(delta: float) -> void:
 
 	match state:
 		State.DRAG:
-			_anchor = mouse + _grab
+			if not _drag_moved and mouse.distance_to(_press_mouse) > CLICK_SLOP:
+				_drag_moved = true
+			if _drag_moved:
+				_anchor = mouse + _grab
 			_vel = Vector2.ZERO
 		State.TURN:
 			_turn_left -= delta
@@ -325,11 +345,12 @@ func _place_window() -> void:
 func _animate(delta: float) -> void:
 	var speed := _vel.length()
 	var walking := speed > _idle_speed
-	if state == State.DRAG:
+	var held := state == State.DRAG and _drag_moved
+	if held:
 		_leg_clock += delta * _walk_fps * 1.5  # legs wiggle while held
 	elif walking:
 		_leg_clock += delta * _walk_fps * clampf(speed / _wander_speed, 0.5, 2.5)
-	rig.set_legs(_leg_clock, walking or state == State.DRAG, _leg_step)
+	rig.set_legs(_leg_clock, walking or held, _leg_step)
 
 	var offsets := _body_offsets()
 	_update_click_shape(offsets)
@@ -476,11 +497,15 @@ func _on_window_input(event: InputEvent) -> void:
 	if mb.button_index == MOUSE_BUTTON_LEFT:
 		if mb.pressed:
 			state = State.DRAG
-			_grab = _anchor - Vector2(DisplayServer.mouse_get_position())
+			_press_mouse = Vector2(DisplayServer.mouse_get_position())
+			_grab = _anchor - _press_mouse
+			_drag_moved = false
 			_has_target = false
 		elif state == State.DRAG:
 			state = State.WANDER
 			_rest_left = randf_range(_rest_min, _rest_max)
 			_reset_trail()
+			if not _drag_moved:
+				clicked.emit()
 	elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 		set_chase(not chase_on)
