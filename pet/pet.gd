@@ -84,6 +84,14 @@ var _max_offset := 10
 var _bob_amp := 1
 var _bob_speed := 12.0
 var _bob_phase := 0.9
+var _breathe_amp := 1
+var _breathe_speed := 3.0
+var _breathe_phase := 0.6
+var _fidget_min := 2.0
+var _fidget_max := 5.0
+var _fidget_frames := 6.0
+var _fidget_left := 2.0
+var _fidget_end := -1.0  # leg clock value where the current leg shuffle stops
 var _blink_min := 2.5
 var _blink_max := 6.0
 var _outline_shape := true
@@ -207,6 +215,12 @@ func _read_tuning() -> void:
 	_bob_amp = int(_cfg("body", "bob_amp", _bob_amp))
 	_bob_speed = float(_cfg("body", "bob_speed", _bob_speed))
 	_bob_phase = float(_cfg("body", "bob_phase", _bob_phase))
+	_breathe_amp = int(_cfg("body", "breathe_amp", _breathe_amp))
+	_breathe_speed = float(_cfg("body", "breathe_speed", _breathe_speed))
+	_breathe_phase = float(_cfg("body", "breathe_phase", _breathe_phase))
+	_fidget_min = float(_cfg("body", "fidget_min", _fidget_min))
+	_fidget_max = float(_cfg("body", "fidget_max", _fidget_max))
+	_fidget_frames = float(_cfg("body", "fidget_frames", _fidget_frames))
 	_blink_min = float(_cfg("body", "blink_min", _blink_min))
 	_blink_max = float(_cfg("body", "blink_max", _blink_max))
 	_outline_shape = str(_cfg("window", "click_shape", "outline")) != "box"
@@ -228,7 +242,7 @@ func _rebuild() -> void:
 	_grown = clampi(_grown, 0, rig.max_grown)
 	rig.build(_form, rig.base_segments + _grown)
 	var flat := rig.flat_rect()
-	var pad_y := _max_offset + _bob_amp + MARGIN
+	var pad_y := _max_offset + _wiggle_amp() + MARGIN
 	var win_art := Vector2(flat.size.x + 2 * MARGIN, flat.size.y + 2 * pad_y)
 	_origin = Vector2(MARGIN - flat.position.x, pad_y - flat.position.y)
 	_win_size = Vector2i((win_art * _scale).ceil())
@@ -239,6 +253,11 @@ func _rebuild() -> void:
 	_place_window()
 	print("Pet built: form %d, %d + %d segments, window %s" % [_form,
 		rig.base_segments, _grown, _win_size])
+
+
+## Most the body moves up/down from bobbing or idle breathing (art px).
+func _wiggle_amp() -> int:
+	return maxi(_bob_amp, _breathe_amp)
 
 
 func _apply_facing() -> void:
@@ -398,17 +417,31 @@ func _animate(delta: float) -> void:
 	var speed := _vel.length()
 	var walking := speed > _idle_speed
 	var held := state == State.DRAG and _drag_moved
+	var resting := not walking and not held
 	if held:
 		_leg_clock += delta * _walk_fps * 1.5  # legs wiggle while held
 	elif walking:
 		_leg_clock += delta * _walk_fps * clampf(speed / _wander_speed, 0.5, 2.5)
-	rig.set_legs(_leg_clock, walking or held, _leg_step)
+	else:
+		# Resting: now and then the legs shuffle (one slow ripple down the body).
+		_fidget_left -= delta
+		if _fidget_left <= 0.0:
+			_fidget_left = randf_range(_fidget_min, _fidget_max)
+			_fidget_end = _leg_clock + _fidget_frames
+		if _leg_clock < _fidget_end:
+			_leg_clock = minf(_leg_clock + delta * _walk_fps * 0.6, _fidget_end)
+	var fidgeting := resting and _leg_clock < _fidget_end
+	rig.set_legs(_leg_clock, walking or held or fidgeting, _leg_step)
 
 	var offsets := _body_offsets()
 	_update_click_shape(offsets)
 	if walking:
 		for k in offsets.size():
 			offsets[k] += roundi(sin(_t * _bob_speed - k * _bob_phase) * _bob_amp)
+	elif resting and _breathe_amp > 0:
+		# Slow "breathing" wave down the body so it never looks frozen.
+		for k in offsets.size():
+			offsets[k] += roundi(sin(_t * _breathe_speed - k * _breathe_phase) * _breathe_amp)
 	rig.apply_pose(offsets)
 
 	_blink_left -= delta
@@ -478,7 +511,7 @@ func _body_offsets() -> PackedInt32Array:
 func _update_click_shape(offsets: PackedInt32Array) -> void:
 	var pts: PackedVector2Array
 	if _outline_shape:
-		pts = _outline(offsets, _click_pad + _bob_amp * _scale)
+		pts = _outline(offsets, _click_pad + _wiggle_amp() * _scale)
 	else:
 		pts = PackedVector2Array([Vector2.ZERO, Vector2(_win_size.x, 0),
 			Vector2(_win_size), Vector2(0, _win_size.y)])
