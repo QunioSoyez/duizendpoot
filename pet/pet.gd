@@ -16,6 +16,7 @@ signal clicked
 signal reached_goal   # got to the point given to go_to()
 signal drag_started   # picked up with the mouse
 signal drag_ended     # let go after being picked up
+signal rubbed         # the mouse rubbed back and forth over it (no button held)
 
 const CLICK_SLOP := 4.0  # screen px the mouse may move during a click before it counts as a drag
 
@@ -29,7 +30,8 @@ var start_grown := 0
 var chase_on := true
 var state := State.WANDER
 var rig: PetRig
-var busy := false  # doing something in place (e.g. eating): stands still
+var busy := false  # doing something in place (eating, bath): stands still
+var hovered := false  # mouse over the pet with no button held (stands still to be petted)
 
 var _scale := 2
 var _form := 0
@@ -51,6 +53,15 @@ var _turn_left := 0.0
 var _target := Vector2.ZERO
 var _has_target := false
 var _rest_left := 0.0
+var _busy_why := {}  # reasons it's busy; busy until all are cleared
+var _rub_prev_x := 0.0
+var _rub_dir := 0
+var _rub_run := 0.0
+var _rub_strokes := 0
+var _rub_last := 0.0
+var _rub_stroke_px := 12.0
+var _rub_need := 4
+var _rub_gap := 0.6
 var _goal := Vector2.ZERO  # go_to() point (head centre, screen px)
 var _has_goal := false
 var _leg_clock := 0.0
@@ -154,10 +165,24 @@ func cancel_goal() -> void:
 
 
 ## Busy: stands still where it is (legs rest); doesn't wander or chase.
-func set_busy(on: bool) -> void:
-	busy = on
+## Each reason ("eat", "bath", ...) is set and cleared on its own.
+func set_busy(on: bool, why := "care") -> void:
 	if on:
+		_busy_why[why] = true
 		_vel = Vector2.ZERO
+	else:
+		_busy_why.erase(why)
+	busy = not _busy_why.is_empty()
+
+
+## Is a screen point over the pet's body (its clickable shape)?
+func is_over(p: Vector2) -> bool:
+	var local := p - Vector2(position)
+	if not Rect2(Vector2.ZERO, Vector2(size)).has_point(local):
+		return false
+	if _shape.size() < 3:
+		return true
+	return Geometry2D.is_point_in_polygon(local, _shape)
 
 
 ## Head centre on screen.
@@ -221,6 +246,9 @@ func _read_tuning() -> void:
 	_fidget_min = float(_cfg("body", "fidget_min", _fidget_min))
 	_fidget_max = float(_cfg("body", "fidget_max", _fidget_max))
 	_fidget_frames = float(_cfg("body", "fidget_frames", _fidget_frames))
+	_rub_stroke_px = float(_cfg("rub", "stroke_px", _rub_stroke_px))
+	_rub_need = int(_cfg("rub", "strokes", _rub_need))
+	_rub_gap = float(_cfg("rub", "gap", _rub_gap))
 	_blink_min = float(_cfg("body", "blink_min", _blink_min))
 	_blink_max = float(_cfg("body", "blink_max", _blink_max))
 	_outline_shape = str(_cfg("window", "click_shape", "outline")) != "box"
@@ -305,6 +333,7 @@ func _process(delta: float) -> void:
 				_flip()
 				state = State.WANDER
 		_:
+			_check_rub(mouse)
 			_steer(delta, mouse)
 
 	_clamp_to_area()
@@ -313,7 +342,7 @@ func _process(delta: float) -> void:
 
 
 func _steer(delta: float, mouse: Vector2) -> void:
-	if busy:
+	if busy or (hovered and not _has_goal):
 		state = State.WANDER
 		_vel = Vector2.ZERO
 		return
@@ -354,6 +383,35 @@ func _steer(delta: float, mouse: Vector2) -> void:
 	var step := _vel * delta
 	_anchor += step
 	_record_trail(step.length())
+
+
+## Rub = the mouse over the body, no button held, moving left-right-left...
+## Each change of direction after a stroke of at least stroke_px counts; enough
+## strokes without a long pause emits rubbed.
+func _check_rub(mouse: Vector2) -> void:
+	hovered = DisplayServer.mouse_get_button_state() == 0 and is_over(mouse)
+	var dx := mouse.x - _rub_prev_x
+	_rub_prev_x = mouse.x
+	if not hovered:
+		_rub_strokes = 0
+		_rub_run = 0.0
+		return
+	if _t - _rub_last > _rub_gap:
+		_rub_strokes = 0
+	if absf(dx) < 0.5:
+		return
+	var d := 1 if dx > 0.0 else -1
+	if d == _rub_dir:
+		_rub_run += absf(dx)
+		return
+	if _rub_run >= _rub_stroke_px:
+		_rub_strokes += 1
+		_rub_last = _t
+		if _rub_strokes >= _rub_need:
+			_rub_strokes = 0
+			rubbed.emit()
+	_rub_dir = d
+	_rub_run = absf(dx)
 
 
 ## Velocity toward a point that eases off within slow_radius of the stop distance.
