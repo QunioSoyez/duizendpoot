@@ -17,6 +17,7 @@ var care: Care
 var store: SaveStore
 var time_scale := 1.0      # debug panel: 1x / 10x / 100x
 var asleep := false        # set by the Sleep interaction (Phase 4)
+var toolbar_open := true   # care toolbar expanded (saved)
 var last_away_hours := 0.0
 
 var _autosave := 60.0
@@ -53,6 +54,7 @@ func _load() -> void:
 	var m: Variant = d.get("meters", {})
 	if m is Dictionary:
 		meters.load_dict(m)
+	toolbar_open = bool(d.get("toolbar_open", true))
 	var c: Variant = d.get("care", {})
 	if c is Dictionary:
 		care.load_dict(c)
@@ -101,6 +103,7 @@ func save_now() -> void:
 		"xp": xp,
 		"meters": meters.to_dict(),
 		"care": care.to_dict(),
+		"toolbar_open": toolbar_open,
 		"saved_at": Time.get_unix_time_from_system(),
 	})
 

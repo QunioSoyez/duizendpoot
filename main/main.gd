@@ -1,6 +1,6 @@
 extends Node
 ## App entry point. Loads the game state (save + time away), creates the pet,
-## the meters panel and (dev builds) the debug panel, sets up the tray icon, and hides Godot's main window
+## the log home with the care toolbar, the meters panel and (dev builds) the debug panel, sets up the tray icon, and hides Godot's main window
 ## (shrunk to 1x1, click-through, "tool window" style so it has no taskbar
 ## button or Alt+Tab entry; design §4). The pet lives in its own child window.
 ## Run from the repo root:
@@ -13,6 +13,9 @@ enum Menu { TOGGLE_PET, METERS, CHASE, DEBUG, QUIT }
 
 var state: GameState
 var pet: Pet
+var home: Home
+var toolbar: CareToolbar
+var _placed_area := Rect2i()  # work area the home was last placed in
 var meters_panel: MetersPanel
 var debug_panel: DebugPanel
 var tray: StatusIndicator
@@ -39,6 +42,21 @@ func _ready() -> void:
 	add_child(pet)
 	state.xp_changed.connect(func(_xp: int) -> void: pet.set_body(state.form(), state.segments()))
 
+	var px := maxi(1, int(tuning.get_value("pet", "scale", 2)))
+	home = Home.new()
+	home.scale_px = px
+	home.margin = Vector2i(int(tuning.get_value("home", "margin_x", 8)),
+		int(tuning.get_value("home", "margin_y", 0)))
+	add_child(home)
+	home.clicked.connect(func() -> void: print("Home clicked (Sleep comes in a later step)"))
+	toolbar = CareToolbar.new()
+	toolbar.state = state
+	toolbar.scale_px = px
+	toolbar.gap = int(tuning.get_value("toolbar", "gap", 4))
+	add_child(toolbar)
+	toolbar.item_pressed.connect(func(item: String) -> void: print("Toolbar: ", item, " pressed"))
+	_place_home()
+
 	meters_panel = MetersPanel.new()
 	meters_panel.state = state
 	meters_panel.visible = false
@@ -58,9 +76,17 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	if pet.roam_area() != _placed_area:
+		_place_home()  # work area changed (display scale, taskbar)
 	if meters_panel.visible:
 		meters_panel.follow(pet.screen_rect(), pet.roam_area())
 	_poll_tool_window_helper()
+
+
+func _place_home() -> void:
+	_placed_area = pet.roam_area()
+	home.place(_placed_area)
+	toolbar.place(home.screen_rect())
 
 
 func _toggle_meters() -> void:
@@ -98,6 +124,8 @@ func _on_menu(id: int) -> void:
 	match id:
 		Menu.TOGGLE_PET:
 			pet.visible = not pet.visible
+			home.visible = pet.visible
+			toolbar.visible = pet.visible
 			if not pet.visible:
 				meters_panel.visible = false
 			tray_menu.set_item_text(tray_menu.get_item_index(Menu.TOGGLE_PET),
