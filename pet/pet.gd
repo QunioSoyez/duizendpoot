@@ -13,6 +13,9 @@ extends Window
 
 signal chase_changed(on: bool)
 signal clicked
+signal reached_goal   # got to the point given to go_to()
+signal drag_started   # picked up with the mouse
+signal drag_ended     # let go after being picked up
 
 const CLICK_SLOP := 4.0  # screen px the mouse may move during a click before it counts as a drag
 
@@ -26,6 +29,7 @@ var start_grown := 0
 var chase_on := true
 var state := State.WANDER
 var rig: PetRig
+var busy := false  # doing something in place (e.g. eating): stands still
 
 var _scale := 2
 var _form := 0
@@ -47,6 +51,8 @@ var _turn_left := 0.0
 var _target := Vector2.ZERO
 var _has_target := false
 var _rest_left := 0.0
+var _goal := Vector2.ZERO  # go_to() point (head centre, screen px)
+var _has_goal := false
 var _leg_clock := 0.0
 var _blink_left := 3.0
 var _shape := PackedVector2Array()
@@ -125,6 +131,40 @@ func screen_rect() -> Rect2i:
 
 func roam_area() -> Rect2i:
 	return _area
+
+
+## Walks the head centre to a screen point (chase speed), then emits reached_goal.
+## Beats wandering and chasing the mouse.
+func go_to(p: Vector2) -> void:
+	_goal = p
+	_has_goal = true
+	_rest_left = 0.0
+
+
+func cancel_goal() -> void:
+	_has_goal = false
+
+
+## Busy: stands still where it is (legs rest); doesn't wander or chase.
+func set_busy(on: bool) -> void:
+	busy = on
+	if on:
+		_vel = Vector2.ZERO
+
+
+## Head centre on screen.
+func head_position() -> Vector2:
+	return _anchor
+
+
+## How far from an item the head centre stops to reach it with its mouth (screen px).
+func mouth_reach() -> float:
+	return rig.head_center().x * _scale
+
+
+## Plays a head animation if its art is real (placeholders stay on idle).
+func play_head(anim: String) -> void:
+	rig.play_head(anim)
 
 
 func set_chase(on: bool) -> void:
@@ -254,10 +294,22 @@ func _process(delta: float) -> void:
 
 
 func _steer(delta: float, mouse: Vector2) -> void:
-	var chasing := chase_on and _t - _mouse_moved_at < _chase_idle
+	if busy:
+		state = State.WANDER
+		_vel = Vector2.ZERO
+		return
+	var chasing := chase_on and not _has_goal and _t - _mouse_moved_at < _chase_idle
 	state = State.CHASE if chasing else State.WANDER
 	var want := Vector2.ZERO
-	if chasing:
+	if _has_goal:
+		var r := _anchor_range()
+		var g := _goal.clamp(r.position, r.end)  # a spot it can't fully reach: get as close as it can
+		if _anchor.distance_to(g) <= 6.0:
+			_has_goal = false
+			reached_goal.emit()
+		else:
+			want = _arrive(g, _chase_speed, 0.0)
+	elif chasing:
 		_has_target = false
 		_rest_left = 0.0
 		want = _arrive(mouse, _chase_speed, _stop_distance)
@@ -501,10 +553,12 @@ func _on_window_input(event: InputEvent) -> void:
 			_grab = _anchor - _press_mouse
 			_drag_moved = false
 			_has_target = false
+			drag_started.emit()
 		elif state == State.DRAG:
 			state = State.WANDER
 			_rest_left = randf_range(_rest_min, _rest_max)
 			_reset_trail()
+			drag_ended.emit()
 			if not _drag_moved:
 				clicked.emit()
 	elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:

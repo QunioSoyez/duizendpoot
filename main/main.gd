@@ -15,6 +15,7 @@ var state: GameState
 var pet: Pet
 var home: Home
 var toolbar: CareToolbar
+var care_flow: CareFlow
 var _placed_area := Rect2i()  # work area the home was last placed in
 var meters_panel: MetersPanel
 var debug_panel: DebugPanel
@@ -54,8 +55,15 @@ func _ready() -> void:
 	toolbar.scale_px = px
 	toolbar.gap = int(tuning.get_value("toolbar", "gap", 4))
 	add_child(toolbar)
-	toolbar.item_pressed.connect(func(item: String) -> void: print("Toolbar: ", item, " pressed"))
 	_place_home()
+	care_flow = CareFlow.new()
+	care_flow.state = state
+	care_flow.pet = pet
+	care_flow.toolbar = toolbar
+	care_flow.home = home
+	care_flow.tuning = tuning
+	care_flow.scale_px = px
+	add_child(care_flow)
 
 	meters_panel = MetersPanel.new()
 	meters_panel.state = state

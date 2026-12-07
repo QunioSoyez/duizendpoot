@@ -8,6 +8,9 @@ extends Window
 
 ## Left mouse pressed on a ready item (dragging it out comes in later steps).
 signal item_pressed(item: String)
+## Left mouse let go while this window has the mouse (Windows keeps sending
+## mouse events here while a button that was pressed here is held).
+signal mouse_released
 
 ## [item, care action ("" = not a care action), toolbar icon]
 const ITEMS := [
@@ -35,6 +38,7 @@ var _slot := 40
 var _open := true
 var _hover := -1
 var _home := Rect2i()
+var _busy := {}  # item -> true while it is out on the desktop
 
 
 func _init() -> void:
@@ -86,10 +90,17 @@ func set_open(open: bool) -> void:
 	place(_home)
 
 
-## Is the item usable now (Sleep always; care items when off cooldown)?
+## Is the item usable now (not already out; care items off cooldown)?
 func is_ready(item: String) -> bool:
+	if _busy.get(item, false):
+		return false
 	var action := _action_of(item)
 	return action == "" or state.care.is_ready(action, state.care_now())
+
+
+## Dims an item while it's out on the desktop (so only one is out at a time).
+func set_busy(item: String, on: bool) -> void:
+	_busy[item] = on
 
 
 ## Centre of an item's slot on screen (where dragged items come from / go back to).
@@ -148,8 +159,9 @@ func _draw_bar() -> void:
 		_canvas.draw_rect(r.grow(-2), SLOT_HOVER if i == _hover else SLOT)
 		var icon_r := Rect2(r.position + Vector2(PAD, PAD), Vector2(16, 16) * scale_px)
 		var frac := 0.0 if action == "" else state.care.cooldown_fraction(action, now)
+		var dim: bool = frac > 0.0 or bool(_busy.get(item, false))
 		_canvas.draw_texture_rect(_icons[item], icon_r, false,
-			Color(1, 1, 1, 0.35) if frac > 0.0 else Color.WHITE)
+			Color(1, 1, 1, 0.35) if dim else Color.WHITE)
 		if frac > 0.0:
 			var h := icon_r.size.y * frac
 			_canvas.draw_rect(Rect2(icon_r.position.x, icon_r.end.y - h, icon_r.size.x, h),
@@ -167,7 +179,10 @@ func _on_window_input(event: InputEvent) -> void:
 		_hover = _slot_at(mm.position)
 		return
 	var mb := event as InputEventMouseButton
-	if mb == null or mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+	if mb == null or mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if not mb.pressed:
+		mouse_released.emit()
 		return
 	if mb.position.x < TAB_W:
 		set_open(not _open)
