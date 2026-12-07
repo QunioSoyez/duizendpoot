@@ -116,6 +116,9 @@ func _process(delta: float) -> void:
 
 
 func _on_item_pressed(item: String) -> void:
+	if pet.in_home():
+		print("Care: %s ignored (pet is in the log)" % item)  # Phase 5 steps 2-4 decide what these do
+		return
 	if item != "sleep" and _sleep != Sleep.AWAKE:
 		wake("woken up for the %s" % item)
 	match item:
@@ -372,6 +375,9 @@ func _end_play(why: String) -> void:
 
 ## Sleep button / click on the log: off to bed, or wake up if already going/asleep.
 func toggle_sleep() -> void:
+	if pet.in_home():
+		print("Sleep: ignored (pet is in the log)")  # Phase 5 steps 2-4 decide what a log click does
+		return
 	if _sleep == Sleep.AWAKE:
 		_go_to_bed()
 	else:

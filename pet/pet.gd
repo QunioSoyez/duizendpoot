@@ -172,6 +172,8 @@ func roam_area() -> Rect2i:
 ## screen px/s (<= 0 = chase speed). Beats wandering and chasing the mouse.
 ## Safe to call every frame to follow something that moves.
 func go_to(p: Vector2, speed := -1.0) -> void:
+	if home_step != HomeStep.NONE:
+		return  # busy with the log; nothing gets queued for when it comes out
 	_goal = p
 	_has_goal = true
 	_goal_speed = speed

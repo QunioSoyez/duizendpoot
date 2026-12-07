@@ -36,13 +36,6 @@ func _ready() -> void:
 	state.setup(tuning)
 	add_child(state)
 
-	pet = Pet.new()
-	pet.tuning = tuning
-	pet.start_form = state.form()
-	pet.start_grown = state.segments()
-	add_child(pet)
-	state.xp_changed.connect(func(_xp: int) -> void: pet.set_body(state.form(), state.segments()))
-
 	var px := maxi(1, int(tuning.get_value("pet", "scale", 2)))
 	home = Home.new()
 	home.scale_px = px
@@ -56,6 +49,15 @@ func _ready() -> void:
 	toolbar.scale_px = px
 	toolbar.gap = int(tuning.get_value("toolbar", "gap", 4))
 	add_child(toolbar)
+	# The pet window is created AFTER the log and toolbar so Windows stacks it on top
+	# of them: it crawls into the hole in front of the log, not behind it. (Turning
+	# always_on_top off and on to re-stack it froze the pet window's drawing.)
+	pet = Pet.new()
+	pet.tuning = tuning
+	pet.start_form = state.form()
+	pet.start_grown = state.segments()
+	add_child(pet)
+	state.xp_changed.connect(func(_xp: int) -> void: pet.set_body(state.form(), state.segments()))
 	_place_home()
 	care_flow = CareFlow.new()
 	care_flow.state = state
@@ -141,9 +143,10 @@ func _make_tray() -> void:
 func _on_menu(id: int) -> void:
 	match id:
 		Menu.TOGGLE_PET:
-			pet.visible = not pet.visible
-			home.visible = pet.visible
-			toolbar.visible = pet.visible
+			var on := not pet.visible
+			home.visible = on
+			toolbar.visible = on
+			pet.visible = on  # shown last so it stacks on top of the log and toolbar
 			if not pet.visible:
 				meters_panel.visible = false
 			tray_menu.set_item_text(tray_menu.get_item_index(Menu.TOGGLE_PET),
