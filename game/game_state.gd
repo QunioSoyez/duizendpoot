@@ -8,10 +8,13 @@ signal xp_changed(xp: int)
 signal meters_changed
 ## A care action was done (Feed, Pet, Clean, Play) and earned this much XP.
 signal cared(action: String, xp_gained: int)
+## Started or stopped sulking (Happiness <= 15 starts it, >= 25 ends it).
+signal sulking_changed(on: bool)
 
 var pet_name := "Duizendpoot"
 var xp := 0
 var meters: Meters
+var mood: Mood
 var xp_math: XpMath
 var care: Care
 var store: SaveStore
@@ -31,6 +34,7 @@ var _last_unix := 0.0
 ## Call before add_child: reads tuning, loads the save and catches up away time.
 func setup(cfg: ConfigFile, save_path := "user://save.json") -> void:
 	meters = Meters.from_tuning(cfg)
+	mood = Mood.from_tuning(cfg)
 	xp_math = XpMath.from_tuning(cfg)
 	care = Care.from_tuning(cfg)
 	store = SaveStore.new(save_path)
@@ -72,6 +76,7 @@ func catch_up(seconds: float) -> void:
 	last_away_hours = hours
 	print("Away for %.2f h: meters caught up (Happiness %.0f)." % [hours, meters.happiness()])
 	meters_changed.emit()
+	_check_mood()
 
 
 func _process(delta: float) -> void:
@@ -83,6 +88,7 @@ func _process(delta: float) -> void:
 	else:
 		var mode := Meters.Mode.ASLEEP if asleep else Meters.Mode.OPEN
 		meters.tick(delta * time_scale / 3600.0, mode)
+		_check_mood()
 	_emit_timer += delta
 	if _emit_timer >= 0.25:
 		_emit_timer = 0.0
@@ -135,17 +141,38 @@ func care_now() -> float:
 
 
 ## Does a care action if it's off cooldown: meters change, XP is added (daily
-## cap applies). Returns false if it was on cooldown.
+## cap applies; none while sulking). Returns false if it was on cooldown.
 func do_care(action: String) -> bool:
-	var gained := care.apply(action, meters, care_now(), Time.get_date_string_from_system())
+	var gained := care.apply(action, meters, care_now(), Time.get_date_string_from_system(),
+		not mood.sulking)
 	if gained < 0:
 		return false
-	print("Care: %s (+%d XP, %d/%d today)" % [action, gained, care.xp_today, care.daily_xp_cap])
+	print("Care: %s (+%d XP, %d/%d today%s)" % [action, gained, care.xp_today,
+		care.daily_xp_cap, "; sulking, no XP" if mood.sulking else ""])
 	if gained > 0:
 		set_xp(xp + gained)
 	meters_changed.emit()
 	cared.emit(action, gained)
 	return true
+
+
+## Starts or ends sulking from Happiness (Mood.update).
+func _check_mood() -> void:
+	if mood.update(meters):
+		print("Mood: %s (Happiness %.1f)" % ["sulking" if mood.sulking else "stopped sulking",
+			meters.happiness()])
+		sulking_changed.emit(mood.sulking)
+
+
+## Food or the ball offered while it sulks: sulk's over, meters filled up to
+## Happiness [mood] sulk_end.
+func cheer_up() -> void:
+	if not mood.sulking:
+		return
+	mood.cheer_up(meters)
+	print("Mood: cheered up by a treat (Happiness %.1f)" % meters.happiness())
+	meters_changed.emit()
+	sulking_changed.emit(false)
 
 
 func set_meter(n: String, value: float) -> void:
@@ -156,6 +183,7 @@ func set_meter(n: String, value: float) -> void:
 ## Debug: a brand-new pet (XP 0, meters at the start value).
 func reset_pet() -> void:
 	meters.reset()
+	mood.reset()
 	set_xp(0)
 	meters_changed.emit()
 	save_now()

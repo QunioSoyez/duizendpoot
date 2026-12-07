@@ -17,6 +17,11 @@ extends Node
 ## (still walking), a click on it or a care item calls bedtime off.
 ## Tired (Energy <= [tired] energy): half speed, no chasing; after a short tired
 ## spell it goes to bed on its own. Woken while still tired, it stays up a while first.
+## Mood (GameState.mood, Phase 5 step 3): chases only while playful (Fun >= 70).
+## Sulking (Happiness <= 15): goes into the log (once no item is out) and pouts for
+## about [mood] sulk_seconds while its meters fill up to Happiness 25, then comes
+## out. Pressing Food or Ball cheers it up at once: it comes out for it. Sponge
+## gets a broken heart from the hole. Care XP is blocked while sulking.
 ## Needs: while awake, a meter at or below [emotes] low shows its emote bubble
 ## over the head now and then (low Energy shows a little Zzz instead).
 
@@ -40,6 +45,7 @@ const MAX_FX := 16  # effect windows on screen at once
 enum Feed { NONE, DRAG, GO, EAT }
 enum Play { NONE, DRAG, FETCH, CARRY }
 enum Sleep { AWAKE, GO, ASLEEP }
+enum Sulk { NONE, GO, IN }  # sulking: not in the log / on its way in / inside
 
 var state: GameState    # all set by main before add_child
 var pet: Pet
@@ -68,12 +74,12 @@ var _zzz_every := 1.2
 var _zzz_t := 0.0
 var _wake_on_arrival := false  # woken while already crawling in: comes straight back out
 var _swallow_click := false    # the click that picked it up off its bed trip doesn't open the meters
-var _tired_energy := 20.0
 var _spell_min := 30.0
 var _spell_max := 60.0
 var _stay_up := 300.0
 var _bed_t := -1.0     # tired spell: seconds until it goes to bed (< 0 = not counting)
 var _stay_up_t := 0.0  # woken while tired: seconds it stays up before the tired spell starts
+var _sulk := Sulk.NONE
 var _emote_low := 25.0
 var _emote_every := 10.0
 var _emote_seconds := 2.5
@@ -90,7 +96,6 @@ func _ready() -> void:
 	_emote_low = float(tuning.get_value("emotes", "low", _emote_low))
 	_emote_every = float(tuning.get_value("emotes", "every", _emote_every))
 	_emote_seconds = float(tuning.get_value("emotes", "show_seconds", _emote_seconds))
-	_tired_energy = float(tuning.get_value("tired", "energy", _tired_energy))
 	_spell_min = float(tuning.get_value("tired", "spell_min", _spell_min))
 	_spell_max = maxf(_spell_min, float(tuning.get_value("tired", "spell_max", _spell_max)))
 	_stay_up = float(tuning.get_value("tired", "stay_up", _stay_up))
@@ -102,6 +107,7 @@ func _ready() -> void:
 	pet.drag_ended.connect(_on_pet_drag_ended)
 	pet.entered_home.connect(_on_pet_entered_home)
 	pet.home_cancelled.connect(_on_pet_home_cancelled)
+	pet.left_home.connect(_on_pet_left_home)
 
 
 func _process(delta: float) -> void:
@@ -122,8 +128,7 @@ func _process(delta: float) -> void:
 			_ball.set_center(pet.mouth_position())
 	if _sleep == Sleep.ASLEEP:
 		_sleep_step(delta)
-	elif _sleep == Sleep.AWAKE:
-		_tired_step(delta)
+	_mood_step(delta)
 	_emote_t -= delta
 	if _emote_t <= 0.0:
 		_emote_t = _emote_every
@@ -138,10 +143,15 @@ func _on_item_pressed(item: String) -> void:
 	if _sleep == Sleep.GO and pet.cancel_home():
 		_awake("woken up for the %s" % item)  # still walking to bed: stays out for it
 	if pet.in_home():
-		if _sleep != Sleep.AWAKE:
-			_zzz_from_hole()  # asleep (or crawling in to sleep): Zzz's answer from the log
-		print("Care: %s ignored (pet is in the log)" % item)  # step 4: food lures it out
-		return
+		if _sulk == Sulk.IN and _sleep == Sleep.AWAKE and (item == "food" or item == "ball"):
+			_lure_out(item)  # a treat: sulk's over, out it comes (the item works as usual)
+		else:
+			if _sleep != Sleep.AWAKE:
+				_zzz_from_hole()  # asleep (or crawling in to sleep): Zzz's answer from the log
+			elif _sulk == Sulk.IN:
+				_from_hole(EMOTES["affection"])  # sulking: a broken heart from the log
+			print("Care: %s ignored (pet is in the log)" % item)
+			return
 	match item:
 		"food":
 			_start_feed()
@@ -425,6 +435,10 @@ func is_sleeping() -> bool:
 	return _sleep != Sleep.AWAKE
 
 
+func is_sulking() -> bool:
+	return _sulk != Sulk.NONE
+
+
 ## Wakes it: still walking to the log = bedtime's off; already crawling in =
 ## comes straight back out once inside; asleep = crawls out of the log.
 func wake(why: String) -> void:
@@ -439,7 +453,8 @@ func wake(why: String) -> void:
 				return
 		Sleep.ASLEEP:
 			state.asleep = false
-			_come_out()
+			if _sulk == Sulk.NONE:
+				_come_out()  # (sulking: stays in the log, awake)
 	_awake(why)
 
 
@@ -449,7 +464,7 @@ func _awake(why: String) -> void:
 	_wake_on_arrival = false
 	toolbar.set_active("sleep", false)
 	_bed_t = -1.0
-	_stay_up_t = _stay_up if _energy() <= _tired_energy else 0.0
+	_stay_up_t = _stay_up if state.mood.is_tired(state.meters) else 0.0
 	print("Sleep: %s (Energy %.0f)" % [why, _energy()])
 
 
@@ -470,6 +485,15 @@ func _go_to_bed(why: String) -> void:
 
 
 func _on_pet_entered_home() -> void:
+	if _sulk == Sulk.GO:
+		if state.mood.sulking:
+			_sulk = Sulk.IN
+			state.mood.start_recovery(state.meters)
+			print("Mood: sulking in the log")
+		else:
+			_sulk = Sulk.NONE  # cheered up while crawling in: straight back out
+			_come_out.call_deferred()  # after main has shown the eyes in the hole
+		return
 	if _sleep != Sleep.GO:
 		return  # dev trip (or hiding, step 4)
 	if _wake_on_arrival:
@@ -482,9 +506,20 @@ func _on_pet_entered_home() -> void:
 	print("Sleep: zzz in the log (Energy %.0f)" % _energy())
 
 
-## Picked up while walking to bed: bedtime's off.
+## Out of the log: if food went down while it was crawling out, go get it.
+func _on_pet_left_home() -> void:
+	if _feed == Feed.GO:
+		_send_pet_to_food()
+
+
+## Picked up while walking to bed (or to sulk): that trip's off. (Still
+## sulking? It sets off again once it's let go.)
 func _on_pet_home_cancelled() -> void:
-	if _sleep == Sleep.GO:
+	if _sulk == Sulk.GO:
+		_sulk = Sulk.NONE
+		_swallow_click = true
+		print("Mood: picked up on the way to sulk")
+	elif _sleep == Sleep.GO:
 		_swallow_click = true  # the click that picked it up doesn't also open the meters
 		_awake("picked up on the way to bed")
 
@@ -506,19 +541,23 @@ func _sleep_step(delta: float) -> void:
 
 ## A Zzz floats up and away from the hole in the log.
 func _zzz_from_hole() -> void:
+	_from_hole(ZZZ_TEX)
+
+
+func _from_hole(tex: Texture2D) -> void:
 	if home.visible:
-		_fx(ZZZ_TEX, home.door_position() + Vector2(-4, -6), 30.0, 1.8, randf_range(-14, -4))
+		_fx(tex, home.door_position() + Vector2(-4, -6), 30.0, 1.8, randf_range(-14, -4))
 
 
 ## Tired (Energy at or below [tired] energy): slower and no chasing; after a tired
 ## spell of [tired] spell_min-spell_max seconds it goes to bed on its own (not
 ## while an item is out or it's being held).
 func _tired_step(delta: float) -> void:
-	var tired := _energy() <= _tired_energy and not pet.in_home()
+	var tired := state.mood.is_tired(state.meters) and not pet.in_home()
 	pet.set_tired(tired)
 	if not tired:
 		_bed_t = -1.0
-		if _energy() > _tired_energy:
+		if not state.mood.is_tired(state.meters):
 			_stay_up_t = 0.0
 		return
 	if _stay_up_t > 0.0:
@@ -535,6 +574,61 @@ func _tired_step(delta: float) -> void:
 
 func _energy() -> float:
 	return state.meters.get_meter("energy")
+
+
+# ---------------------------------------------------------------- mood (behavior picker)
+
+## Every frame: playful decides chasing; sulking sends it into the log and keeps
+## it there; otherwise the tired rules run.
+func _mood_step(delta: float) -> void:
+	pet.set_playful(state.mood.is_playful(state.meters))
+	if state.mood.sulking:
+		_sulk_step(delta)
+	elif _sulk != Sulk.NONE:
+		_stop_sulking()
+	if _sleep == Sleep.AWAKE and _sulk == Sulk.NONE:
+		_tired_step(delta)
+
+
+func _sulk_step(delta: float) -> void:
+	match _sulk:
+		Sulk.NONE:
+			if pet.is_inside():
+				_sulk = Sulk.IN  # already in the log (asleep, or a dev trip): stays in
+				state.mood.start_recovery(state.meters)
+				print("Mood: sulking in the log")
+			elif not pet.in_home() and _food == null and _ball == null and _sponge == null \
+					and pet.state != Pet.State.DRAG:
+				_sulk = Sulk.GO
+				pet.set_tired(false)  # the log trip has its own speeds
+				pet.enter_home(home.door_position())
+				print("Mood: sulking, off to the log (Happiness %.1f)" % state.meters.happiness())
+		Sulk.IN:
+			state.mood.recover(state.meters, delta)  # pouts while its meters fill up
+
+
+## Food or Ball pressed while it sulks in the log: cheered up, it crawls out.
+func _lure_out(item: String) -> void:
+	state.cheer_up()
+	_sulk = Sulk.NONE
+	_come_out()
+	print("Mood: lured out by the %s" % item)
+
+
+## Happiness back up to [mood] sulk_end: comes out (asleep: stays asleep and
+## comes out when it wakes).
+func _stop_sulking() -> void:
+	match _sulk:
+		Sulk.GO:
+			if pet.cancel_home():
+				_sulk = Sulk.NONE
+			# else it's crawling in: _on_pet_entered_home sends it straight back out
+		Sulk.IN:
+			_sulk = Sulk.NONE
+			if _sleep == Sleep.AWAKE and pet.is_inside():
+				_come_out()
+	if _sulk == Sulk.NONE:
+		print("Mood: cheered up (Happiness %.1f)" % state.meters.happiness())
 
 
 # ---------------------------------------------------------------- needs (emote bubbles)

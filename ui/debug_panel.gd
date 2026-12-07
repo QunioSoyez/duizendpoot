@@ -18,7 +18,7 @@ var _status: Label
 func _init() -> void:
 	title = "Duizendpoot debug"
 	always_on_top = true
-	size = Vector2i(380, 530)
+	size = Vector2i(380, 550)
 	close_requested.connect(hide)
 
 
@@ -38,8 +38,10 @@ func refresh() -> void:
 		s.set_value_no_signal(state.meters.get_meter(n))
 		s.tooltip_text = "%.1f" % state.meters.get_meter(n)
 		(_values[n] as Label).text = "%.1f" % state.meters.get_meter(n)
-	_happy.text = "Happiness (average): %.1f · care XP today %d/%d" % [state.meters.happiness(),
-		state.care.xp_today, state.care.daily_xp_cap]
+	var md := state.mood
+	_happy.text = "Happiness (average): %.1f · care XP today %d/%d\nMood: %s" % [
+		state.meters.happiness(), state.care.xp_today, state.care.daily_xp_cap,
+		Mood.KIND_NAMES[md.pick(state.meters)]]
 	var xm := state.xp_math
 	var f := state.form()
 	_status.text = "XP %d · form %d · segment %d/%d%s · speed %dx" % [state.xp, f,

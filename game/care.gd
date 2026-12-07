@@ -72,7 +72,8 @@ func cooldown_fraction(action: String, now: float) -> float:
 ## Does the action: changes the meters, starts its cooldown and returns the XP
 ## earned (after the daily cap). Returns -1 and changes nothing if it's on
 ## cooldown. `today` is the local date; a new date resets the daily XP count.
-func apply(action: String, meters: Meters, now: float, today: String) -> int:
+## earn_xp false (sulking, design §5.3): meters still change but no XP is earned.
+func apply(action: String, meters: Meters, now: float, today: String, earn_xp := true) -> int:
 	if not actions.has(action) or not is_ready(action, now):
 		return -1
 	var a: Dictionary = actions[action]
@@ -80,6 +81,8 @@ func apply(action: String, meters: Meters, now: float, today: String) -> int:
 		meters.set_meter(n, meters.get_meter(n) + float(a["meters"][n]))
 	_ready_at[action] = now + float(a["cooldown"])
 	roll_day(today)
+	if not earn_xp:
+		return 0
 	var xp := clampi(int(a["xp"]), 0, maxi(0, daily_xp_cap - xp_today))
 	xp_today += xp
 	return xp

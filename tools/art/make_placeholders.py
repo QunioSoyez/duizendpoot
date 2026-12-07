@@ -112,7 +112,8 @@ def tail_frames(f, anim):
 
 
 # Log home (Phase 5): a hole in the left end; frame 2 has eyes peeking out of it.
-# LOG_HOLE (art px) is the hole's centre; home.gd has the same numbers (DOOR).
+# LOG_HOLE (art px) is the placeholder hole's centre. Michael's real log (Dec 7) has its hole at
+# (10, 13) = home.gd DOOR, so don't regenerate log.png from here.
 LOG_HOLE = (7, 12)
 
 

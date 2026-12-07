@@ -9,7 +9,7 @@ signal clicked
 
 const TEX := preload("res://art/home/log.png")
 const FRAMES := 2               # 1 = empty, 2 = pet inside (eyes in the hole)
-const DOOR := Vector2(7, 12)    # hole centre (art px); same as LOG_HOLE in tools/art/make_placeholders.py
+const DOOR := Vector2(10, 13)   # hole centre (art px) in Michael's log art (Dec 7); was (7, 12) in the placeholder
 
 var scale_px := 2              # set by main before add_child (tuning [pet] scale)
 var margin := Vector2i(8, 0)   # gap from the work area's bottom-right corner (screen px)

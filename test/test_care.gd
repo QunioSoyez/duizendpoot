@@ -87,3 +87,11 @@ func test_tuning_line_overrides_defaults() -> void:
 	assert_eq(t.actions["pet"]["cooldown"], 3.0)
 	assert_eq(t.actions["pet"]["meters"], {"affection": 1.0})
 	assert_eq(t.actions["feed"]["xp"], 10)  # untouched actions keep defaults
+
+
+func test_sulking_changes_meters_but_earns_no_xp() -> void:
+	var xp := c.apply("feed", m, 0.0, "2026-12-06", false)
+	assert_eq(xp, 0)
+	assert_almost_eq(m.get_meter("fullness"), 100.0, 0.001)
+	assert_eq(c.xp_today, 0, "doesn't use up the daily cap")
+	assert_false(c.is_ready("feed", 1.0), "cooldown still starts")

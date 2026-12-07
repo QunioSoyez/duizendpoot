@@ -42,6 +42,7 @@ var busy := false  # doing something in place (eating, bath): stands still
 var hovered := false  # mouse over the pet with no button held (stands still to be petted)
 var sleeping := false  # asleep: stands still, slow breathing, no leg shuffle or blinking
 var tired := false  # Energy low (Phase 5): walks slower ([tired] speed_factor), never chases
+var playful := true  # Fun high (Phase 5): only chases the mouse while playful (and chase_on)
 var home_step := HomeStep.NONE
 
 var _scale := 2
@@ -210,6 +211,14 @@ func set_tired(on: bool) -> void:
 	if on != tired:
 		print("Pet: ", "tired" if on else "not tired any more")
 	tired = on
+
+
+## Playful (Fun high): chases the mouse while it moves, if chasing is switched on
+## (right-click / tray = master switch).
+func set_playful(on: bool) -> void:
+	if on != playful:
+		print("Pet: ", "playful" if on else "not playful (won't chase)")
+	playful = on
 
 
 ## Is a screen point over the pet's body (its clickable shape)?
@@ -464,7 +473,7 @@ func _steer(delta: float, mouse: Vector2) -> void:
 		state = State.WANDER
 		_vel = Vector2.ZERO
 		return
-	var chasing := chase_on and not tired and not _has_goal and _t - _mouse_moved_at < _chase_idle
+	var chasing := chase_on and playful and not tired and not _has_goal and _t - _mouse_moved_at < _chase_idle
 	var pace := _tired_factor if tired else 1.0
 	state = State.CHASE if chasing else State.WANDER
 	var want := Vector2.ZERO
