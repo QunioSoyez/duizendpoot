@@ -48,6 +48,8 @@ func _ready() -> void:
 	home.scale_px = px
 	home.margin = Vector2i(int(tuning.get_value("home", "margin_x", 8)),
 		int(tuning.get_value("home", "margin_y", 0)))
+	home.blink_every = float(tuning.get_value("home", "blink_every", 5.0))
+	home.blink_seconds = float(tuning.get_value("home", "blink_seconds", 0.15))
 	add_child(home)
 	toolbar = CareToolbar.new()
 	toolbar.state = state

@@ -14,7 +14,12 @@ const DOOR := Vector2(7, 12)    # hole centre (art px); same as LOG_HOLE in tool
 var scale_px := 2              # set by main before add_child (tuning [pet] scale)
 var margin := Vector2i(8, 0)   # gap from the work area's bottom-right corner (screen px)
 
+var blink_every := 5.0       # seconds between eye blinks while the pet is inside (give or take 1 s)
+var blink_seconds := 0.15    # how long the eyes stay shut
+
 var _sprite: Sprite2D
+var _occupied := false
+var _blink_left := 0.0
 
 
 func _init() -> void:
@@ -56,7 +61,26 @@ func door_position() -> Vector2:
 
 ## Shows eyes in the hole while the pet is inside.
 func set_occupied(on: bool) -> void:
+	_occupied = on
+	_blink_left = _next_blink()
 	_sprite.frame = 1 if on else 0
+
+
+## While the pet is inside, the eyes blink (hole goes dark for a moment) so it
+## doesn't look stuck.
+func _process(delta: float) -> void:
+	if not _occupied:
+		return
+	_blink_left -= delta
+	if _blink_left <= 0.0:
+		_sprite.frame = 0
+		if _blink_left <= -blink_seconds:
+			_sprite.frame = 1
+			_blink_left = _next_blink()
+
+
+func _next_blink() -> float:
+	return maxf(0.5, blink_every + randf_range(-1.0, 1.0))
 
 
 func _on_window_input(event: InputEvent) -> void:
