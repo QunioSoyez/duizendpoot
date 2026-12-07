@@ -30,7 +30,7 @@ FORMS = [
          head_color="armor_lt", sets=TEAL_ARMOR),
 ]
 OTHER = {  # path: (w, h, frames, color, letter)
-    "home/log.png": (48, 24, 1, "brown", "L"),
+    "home/log.png": (48, 24, 2, "brown", "L"),  # frame 2 = pet inside (eyes); see log_frames
     "items/food.png": (12, 12, 1, "orange", "F"),
     "items/sponge.png": (12, 10, 1, "wing", "S"),
     "items/ball.png": (8, 8, 1, "orange_hi", "B"),
@@ -111,6 +111,33 @@ def tail_frames(f, anim):
             for i in range(n)]
 
 
+# Log home (Phase 5): a hole in the left end; frame 2 has eyes peeking out of it.
+# LOG_HOLE (art px) is the hole's centre; home.gd has the same numbers (DOOR).
+LOG_HOLE = (7, 12)
+
+
+def log_frames():
+    w, h = 48, 24
+    frames = []
+    for i in range(2):
+        g = box(w, h, c("brown"), radius=2)
+        text(g, "L", 20, 5, OUTLINE)
+        hx, hy = LOG_HOLE
+        for y in range(h):
+            for x in range(w):
+                d = ((x - hx) / 4.5) ** 2 + ((y - hy) / 7.5) ** 2
+                if d <= 1.0:
+                    g[y, x] = OUTLINE
+                elif d <= 1.6 and g[y, x] != OUTLINE:
+                    g[y, x] = c("brown_lt")  # rim
+        if i == 1:
+            for ex in (hx - 2, hx + 2):
+                g[hy - 2, ex] = c("white")
+                g[hy - 1, ex] = c("white")
+        frames.append(g)
+    return frames
+
+
 def anims_json(table):
     return {k: {"frames": n, "fps": fps, "loop": loop} for k, (n, fps, loop, _) in table.items()}
 
@@ -147,7 +174,10 @@ def main(art_root):
         save_json(os.path.join(d, "form.json"), form_json(f))
     for path, (w, h, n, color, label) in OTHER.items():
         radius = 2 if min(w, h) >= 10 else 1
-        frames = [mark(box(w, h, c(color), radius=radius), i, n, label) for i in range(n)]
+        if path == "home/log.png":
+            frames = log_frames()
+        else:
+            frames = [mark(box(w, h, c(color), radius=radius), i, n, label) for i in range(n)]
         save_strip(os.path.join(art_root, path), frames); count += 1
     print(f"placeholders: {count} sheets")
 

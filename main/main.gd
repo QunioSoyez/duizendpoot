@@ -9,7 +9,7 @@ extends Node
 const TUNING_PATH := "res://tuning.cfg"
 const TRAY_ICON := "res://spike/tray_icon.png"  # until the real app icon (Phase 7)
 
-enum Menu { TOGGLE_PET, METERS, CHASE, DEBUG, QUIT }
+enum Menu { TOGGLE_PET, METERS, CHASE, DEBUG, QUIT, HOME_DEV }
 
 var state: GameState
 var pet: Pet
@@ -64,6 +64,7 @@ func _ready() -> void:
 	care_flow.scale_px = px
 	add_child(care_flow)
 	home.clicked.connect(care_flow.toggle_sleep)
+	pet.entered_home.connect(_on_pet_entered_home)
 
 	meters_panel = MetersPanel.new()
 	meters_panel.state = state
@@ -121,6 +122,7 @@ func _make_tray() -> void:
 	if debug_panel != null:
 		tray_menu.add_separator()
 		tray_menu.add_item("Debug panel", Menu.DEBUG)
+		tray_menu.add_item("Log: go in / come out (dev)", Menu.HOME_DEV)
 	tray_menu.add_separator()
 	tray_menu.add_item("Quit", Menu.QUIT)
 	tray_menu.id_pressed.connect(_on_menu)
@@ -152,9 +154,26 @@ func _on_menu(id: int) -> void:
 			var area := pet.roam_area()
 			debug_panel.position = area.position + (area.size - debug_panel.size) / 2
 			debug_panel.show()
+		Menu.HOME_DEV:
+			_dev_home()
 		Menu.QUIT:
 			state.save_now()
 			get_tree().quit()
+
+
+## Dev (Phase 5 step 1): sends the pet into the log, or brings it back out.
+func _dev_home() -> void:
+	if pet.is_inside():
+		home.set_occupied(false)
+		pet.leave_home(home.door_position())
+	elif not pet.in_home():
+		meters_panel.visible = false
+		pet.enter_home(home.door_position())
+
+
+func _on_pet_entered_home() -> void:
+	meters_panel.visible = false
+	home.set_occupied(true)
 
 
 func _on_chase_changed(on: bool) -> void:

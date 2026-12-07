@@ -17,10 +17,18 @@ signal reached_goal   # got to the point given to go_to()
 signal drag_started   # picked up with the mouse
 signal drag_ended     # let go after being picked up
 signal rubbed         # the mouse rubbed back and forth over it (no button held)
+signal entered_home   # crawled all the way into the log (now hidden inside)
+signal left_home      # all the way out of the log and walking about again
+signal home_cancelled # picked up on its way to the log
 
 const CLICK_SLOP := 4.0  # screen px the mouse may move during a click before it counts as a drag
 
 enum State { WANDER, CHASE, TURN, DRAG }
+## Going in and out of the log (Phase 5). NONE = not involved with the log.
+## APPROACH: walking to line up left of the hole; TURN: turning to face it;
+## CRAWL_IN / CRAWL_OUT: going through the hole, pieces past it hidden;
+## INSIDE: hidden in the log; SETTLE: out, stepping back into its roam area.
+enum HomeStep { NONE, APPROACH, TURN, CRAWL_IN, INSIDE, CRAWL_OUT, SETTLE }
 
 const MARGIN := 2  # art px of empty space around the body inside the window
 
@@ -33,6 +41,7 @@ var rig: PetRig
 var busy := false  # doing something in place (eating, bath): stands still
 var hovered := false  # mouse over the pet with no button held (stands still to be petted)
 var sleeping := false  # asleep: stands still, slow breathing, no leg shuffle or blinking
+var home_step := HomeStep.NONE
 
 var _scale := 2
 var _form := 0
@@ -110,6 +119,11 @@ var _blink_max := 6.0
 var _outline_shape := true
 var _click_pad := 2.0
 var _layout_seconds := 2.0
+var _door := Vector2.ZERO        # hole centre on screen (from Home.door_position())
+var _home_walk := 70.0
+var _home_crawl := 35.0
+var _home_turn_left := 0.0
+var _home_after_turn := HomeStep.APPROACH
 
 
 func _init() -> void:
@@ -216,6 +230,47 @@ func play_head(anim: String) -> void:
 	rig.play_head(anim)
 
 
+## Walks to the log, lines up left of the hole and crawls in (head first).
+## Emits entered_home once it's all the way inside.
+func enter_home(door: Vector2) -> void:
+	if home_step != HomeStep.NONE:
+		return
+	_door = door
+	_has_goal = false
+	_has_target = false
+	hovered = false
+	_vel = Vector2.ZERO
+	if state != State.DRAG:
+		state = State.WANDER
+	home_step = HomeStep.APPROACH
+	print("Home: heading to the log")
+
+
+## Crawls out of the hole (head first, facing left), then steps back into the
+## roam area and emits left_home. Only from INSIDE.
+func leave_home(door: Vector2) -> void:
+	if home_step != HomeStep.INSIDE:
+		return
+	_door = door
+	_set_facing(-1)
+	_anchor = Vector2(door.x + rig.head_center().x * _scale + 1.0, door.y)
+	_vel = Vector2.ZERO
+	_reset_trail()
+	rig.visible = true
+	mouse_passthrough = false
+	home_step = HomeStep.CRAWL_OUT
+	print("Home: coming out")
+
+
+## Busy with the log (going in, inside, or coming out).
+func in_home() -> bool:
+	return home_step != HomeStep.NONE
+
+
+func is_inside() -> bool:
+	return home_step == HomeStep.INSIDE
+
+
 func set_chase(on: bool) -> void:
 	chase_on = on
 	print("Chase mouse: ", on)
@@ -270,6 +325,8 @@ func _read_tuning() -> void:
 	_outline_shape = str(_cfg("window", "click_shape", "outline")) != "box"
 	_click_pad = float(_cfg("window", "click_pad", _click_pad))
 	_layout_seconds = float(_cfg("window", "layout_seconds", _layout_seconds))
+	_home_walk = float(_cfg("home", "walk_speed", _home_walk))
+	_home_crawl = float(_cfg("home", "crawl_speed", _home_crawl))
 
 
 func _read_area() -> void:
@@ -304,6 +361,17 @@ func _wiggle_amp() -> int:
 	return maxi(_bob_amp, _breathe_amp)
 
 
+## Faces a way without turning around: the head stays put and the body swaps
+## sides (used while hidden, e.g. before crawling out).
+func _set_facing(f: int) -> void:
+	if f == _facing:
+		return
+	_facing = f
+	_apply_facing()
+	_reset_trail()
+	_shape = PackedVector2Array()
+
+
 func _apply_facing() -> void:
 	if _facing < 0:
 		rig.scale = Vector2(_scale, _scale)
@@ -335,6 +403,12 @@ func _process(delta: float) -> void:
 	if mouse.distance_squared_to(_last_mouse) > 4.0:
 		_last_mouse = mouse
 		_mouse_moved_at = _t
+
+	if home_step != HomeStep.NONE and state != State.DRAG:
+		_home_process(delta)
+		_place_window()
+		_animate(delta)
+		return
 
 	match state:
 		State.DRAG:
@@ -508,6 +582,7 @@ func _animate(delta: float) -> void:
 	rig.set_legs(_leg_clock, walking or held or fidgeting, _leg_step)
 
 	var offsets := _body_offsets()
+	_update_piece_visibility()
 	_update_click_shape(offsets)
 	if walking:
 		for k in offsets.size():
@@ -524,6 +599,114 @@ func _animate(delta: float) -> void:
 		_blink_left = randf_range(_blink_min, _blink_max)
 		if rig.head.animation == &"head_idle" and not sleeping:
 			rig.play_head("blink")
+
+
+# ---------------------------------------------------------------- log home
+
+func _home_process(delta: float) -> void:
+	hovered = false
+	match home_step:
+		HomeStep.APPROACH:
+			var stage := _stage_point()
+			var dx := stage.x - _anchor.x
+			if absf(dx) > 8.0 and signf(dx) != float(_facing):
+				_start_home_turn(HomeStep.APPROACH)
+			elif _home_move(stage, _home_walk, delta):
+				if _facing > 0:
+					home_step = HomeStep.CRAWL_IN
+				else:
+					_start_home_turn(HomeStep.CRAWL_IN)
+		HomeStep.TURN:
+			_home_turn_left -= delta
+			if _home_turn_left <= 0.0:
+				_flip()
+				home_step = _home_after_turn
+		HomeStep.CRAWL_IN:
+			_home_crawl_step(1.0, delta)
+			if _piece_screen_rect(rig.piece_count() - 1).position.x >= _door.x:
+				home_step = HomeStep.INSIDE
+				_vel = Vector2.ZERO
+				rig.visible = false
+				mouse_passthrough = true  # nothing to click while it's inside
+				print("Home: inside the log")
+				entered_home.emit()
+		HomeStep.INSIDE:
+			_vel = Vector2.ZERO
+		HomeStep.CRAWL_OUT:
+			_home_crawl_step(-1.0, delta)
+			if _piece_screen_rect(rig.piece_count() - 1).end.x < _door.x - 2.0:
+				home_step = HomeStep.SETTLE
+		HomeStep.SETTLE:
+			# Step a little further out, into the normal roam area.
+			var r := _anchor_range()
+			var g := Vector2(minf(_anchor.x, _door.x - 30.0), _anchor.y).clamp(r.position, r.end)
+			if _home_move(g, _home_walk, delta):
+				home_step = HomeStep.NONE
+				rig.show_all_pieces()
+				state = State.WANDER
+				_rest_left = randf_range(_rest_min, _rest_max)
+				print("Home: out and about")
+				left_home.emit()
+
+
+## Where the head lines up before crawling in: level with the hole, far enough
+## left that the whole body fits outside after turning to face it.
+func _stage_point() -> Vector2:
+	if _facing > 0 and _anchor.x < _door.x - 20.0:
+		return Vector2(_anchor.x, _door.y)  # already facing the hole: just line up
+	return Vector2(_door.x - _win_size.x - 16.0, _door.y)
+
+
+func _start_home_turn(then: HomeStep) -> void:
+	home_step = HomeStep.TURN
+	_home_after_turn = then
+	_home_turn_left = _turn_pause
+	_vel = Vector2.ZERO
+
+
+## Walks the head straight toward a point (no roam-area limits). True once there.
+func _home_move(to: Vector2, speed: float, delta: float) -> bool:
+	var d := to - _anchor
+	var dist := d.length()
+	if dist <= 3.0:
+		_vel = Vector2.ZERO
+		return true
+	_vel = d / dist * minf(speed, dist / maxf(delta, 0.001))
+	var step := _vel * delta
+	_anchor += step
+	_record_trail(step.length())
+	return false
+
+
+## Crawls sideways through the hole (dir 1 = in, -1 = out), level with it.
+func _home_crawl_step(dir: float, delta: float) -> void:
+	_vel = Vector2(dir * _home_crawl, 0.0)
+	var step := _vel * delta
+	_anchor += step
+	_anchor.y = move_toward(_anchor.y, _door.y, _home_crawl * delta)
+	_record_trail(step.length())
+
+
+## Piece k's frame on screen (unposed).
+func _piece_screen_rect(k: int) -> Rect2:
+	var r := rig.piece_rect(k, 0)
+	var a := _to_win(r.position)
+	var b := _to_win(r.end)
+	return Rect2(Vector2(position) + a, b - a).abs()
+
+
+## Crawling through the hole: pieces all the way past it are hidden. On Windows
+## the clickable shape is also cut off at the hole (it clips drawing), so a
+## piece that's half in shows only its outside half.
+func _crawling() -> bool:
+	return home_step == HomeStep.CRAWL_IN or home_step == HomeStep.CRAWL_OUT
+
+
+func _update_piece_visibility() -> void:
+	if not _crawling():
+		return
+	for k in rig.piece_count():
+		rig.set_piece_visible(k, _piece_screen_rect(k).position.x < _door.x)
 
 
 # ---------------------------------------------------------------- trail-follow body
@@ -590,6 +773,11 @@ func _update_click_shape(offsets: PackedInt32Array) -> void:
 	else:
 		pts = PackedVector2Array([Vector2.ZERO, Vector2(_win_size.x, 0),
 			Vector2(_win_size), Vector2(0, _win_size.y)])
+	if _crawling():
+		# Cut off at the hole: nothing past it is drawn or clickable.
+		var cut := _door.x - float(position.x)
+		for i in pts.size():
+			pts[i].x = minf(pts[i].x, cut)
 	if pts != _shape:
 		_shape = pts
 		mouse_passthrough_polygon = pts
@@ -655,6 +843,13 @@ func _on_window_input(event: InputEvent) -> void:
 	if mb == null:
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT:
+		if mb.pressed and home_step != HomeStep.NONE:
+			if home_step != HomeStep.APPROACH:
+				return  # going through the hole: can't be picked up
+			home_step = HomeStep.NONE  # picked up on the way: trip's off
+			rig.show_all_pieces()
+			print("Home: trip cancelled (picked up)")
+			home_cancelled.emit()
 		if mb.pressed:
 			state = State.DRAG
 			_press_mouse = Vector2(DisplayServer.mouse_get_position())

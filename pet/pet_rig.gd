@@ -123,6 +123,26 @@ func piece_rect(k: int, dy: int) -> Rect2:
 	return Rect2(_base_pos[k] + Vector2(0, dy), _sizes[k])
 
 
+## Shows or hides one piece (0 = head, 1..N = segments, N+1 = tail); used while
+## crawling into or out of the log.
+func set_piece_visible(k: int, on: bool) -> void:
+	_piece(k).visible = on
+
+
+## Shows every piece again.
+func show_all_pieces() -> void:
+	for k in piece_count():
+		_piece(k).visible = true
+
+
+func _piece(k: int) -> AnimatedSprite2D:
+	if k == 0:
+		return head
+	if k <= seg_count:
+		return segments[k - 1]
+	return tail
+
+
 ## Moves each piece up/down by offsets[k] art px (missing entries = 0).
 func apply_pose(offsets: PackedInt32Array) -> void:
 	var pieces: Array[AnimatedSprite2D] = [head]

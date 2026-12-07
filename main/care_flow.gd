@@ -111,7 +111,7 @@ func _process(delta: float) -> void:
 	_emote_t -= delta
 	if _emote_t <= 0.0:
 		_emote_t = _emote_every
-		if _sleep == Sleep.AWAKE and pet.visible:
+		if _sleep == Sleep.AWAKE and pet.visible and not pet.in_home():
 			_show_need()
 
 
