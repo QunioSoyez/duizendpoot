@@ -64,6 +64,7 @@ var _rub_need := 4
 var _rub_gap := 0.6
 var _goal := Vector2.ZERO  # go_to() point (head centre, screen px)
 var _has_goal := false
+var _goal_speed := -1.0  # go_to() speed; <= 0 = chase speed
 var _leg_clock := 0.0
 var _blink_left := 3.0
 var _shape := PackedVector2Array()
@@ -152,11 +153,13 @@ func roam_area() -> Rect2i:
 	return _area
 
 
-## Walks the head centre to a screen point (chase speed), then emits reached_goal.
-## Beats wandering and chasing the mouse.
-func go_to(p: Vector2) -> void:
+## Walks the head centre to a screen point, then emits reached_goal. Speed in
+## screen px/s (<= 0 = chase speed). Beats wandering and chasing the mouse.
+## Safe to call every frame to follow something that moves.
+func go_to(p: Vector2, speed := -1.0) -> void:
 	_goal = p
 	_has_goal = true
+	_goal_speed = speed
 	_rest_left = 0.0
 
 
@@ -193,6 +196,11 @@ func head_position() -> Vector2:
 ## How far from an item the head centre stops to reach it with its mouth (screen px).
 func mouth_reach() -> float:
 	return rig.head_center().x * _scale
+
+
+## Where something held in the mouth goes (screen px): in front of the head.
+func mouth_position() -> Vector2:
+	return _anchor + Vector2(_facing * mouth_reach(), 0)
 
 
 ## Plays a head animation if its art is real (placeholders stay on idle).
@@ -356,7 +364,7 @@ func _steer(delta: float, mouse: Vector2) -> void:
 			_has_goal = false
 			reached_goal.emit()
 		else:
-			want = _arrive(g, _chase_speed, 0.0)
+			want = _arrive(g, _goal_speed if _goal_speed > 0.0 else _chase_speed, 0.0)
 	elif chasing:
 		_has_target = false
 		_rest_left = 0.0
