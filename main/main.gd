@@ -49,7 +49,6 @@ func _ready() -> void:
 	home.margin = Vector2i(int(tuning.get_value("home", "margin_x", 8)),
 		int(tuning.get_value("home", "margin_y", 0)))
 	add_child(home)
-	home.clicked.connect(func() -> void: print("Home clicked (Sleep comes in a later step)"))
 	toolbar = CareToolbar.new()
 	toolbar.state = state
 	toolbar.scale_px = px
@@ -64,12 +63,13 @@ func _ready() -> void:
 	care_flow.tuning = tuning
 	care_flow.scale_px = px
 	add_child(care_flow)
+	home.clicked.connect(care_flow.toggle_sleep)
 
 	meters_panel = MetersPanel.new()
 	meters_panel.state = state
 	meters_panel.visible = false
 	add_child(meters_panel)
-	pet.clicked.connect(_toggle_meters)
+	pet.clicked.connect(_on_pet_clicked)
 	meters_panel.close_pressed.connect(_toggle_meters)
 
 	if OS.is_debug_build():
@@ -95,6 +95,12 @@ func _place_home() -> void:
 	_placed_area = pet.roam_area()
 	home.place(_placed_area)
 	toolbar.place(home.screen_rect())
+
+
+## Quick click on the pet: wakes it if asleep, otherwise opens/closes the meters.
+func _on_pet_clicked() -> void:
+	if not care_flow.try_wake():
+		_toggle_meters()
 
 
 func _toggle_meters() -> void:

@@ -14,6 +14,7 @@ var seg_count := 0
 var base_segments := 6
 var max_grown := 10
 var real_art: Array = []
+var rest_anim := "idle"  # head animation it goes back to after a one-off ("sleep" while asleep)
 var head: AnimatedSprite2D
 var tail: AnimatedSprite2D
 var segments: Array[AnimatedSprite2D] = []  # [0] is right behind the head
@@ -88,9 +89,11 @@ func build(form_index: int, seg_total: int) -> void:
 		segments[i] = s
 		add_child(s)
 	head = _sprite(frames, "head_idle")
-	head.animation_finished.connect(func() -> void: head.play("head_idle"))
+	head.animation_finished.connect(_play_rest)
 	add_child(head)
 	apply_pose(PackedInt32Array())
+	if rest_anim != "idle":
+		_play_rest()
 
 
 func piece_count() -> int:
@@ -151,6 +154,17 @@ func play_head(anim: String) -> bool:
 		return false
 	head.play("head_" + anim)
 	return true
+
+
+## Sets the head's resting animation ("idle", or "sleep" while asleep) and shows it.
+func set_rest(anim: String) -> void:
+	rest_anim = anim
+	_play_rest()
+
+
+func _play_rest() -> void:
+	var a := "head_" + rest_anim
+	head.play(a if real_art.has(a) else "head_idle")
 
 
 func _sprite(frames: SpriteFrames, anim: String) -> AnimatedSprite2D:

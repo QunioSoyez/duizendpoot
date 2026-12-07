@@ -26,6 +26,7 @@ const BG := Color("#1b2230e6")
 const BORDER := Color("#3d4b60")
 const SLOT := Color("#2a3446")
 const SLOT_HOVER := Color("#3a4860")
+const ACTIVE := Color("#e8c547")
 
 var state: GameState  # set by main before add_child
 var scale_px := 2     # set by main before add_child (tuning [pet] scale)
@@ -39,6 +40,7 @@ var _open := true
 var _hover := -1
 var _home := Rect2i()
 var _busy := {}  # item -> true while it is out on the desktop
+var _active := {}  # item -> true while it's "on" (Sleep while asleep): outlined
 
 
 func _init() -> void:
@@ -103,6 +105,12 @@ func set_busy(item: String, on: bool) -> void:
 	_busy[item] = on
 
 
+## Outlines an item while it's switched on (Sleep: asleep or on the way to bed;
+## pressing it again wakes the pet).
+func set_active(item: String, on: bool) -> void:
+	_active[item] = on
+
+
 ## Centre of an item's slot on screen (where dragged items come from / go back to).
 func slot_center(item: String) -> Vector2:
 	for i in ITEMS.size():
@@ -157,6 +165,8 @@ func _draw_bar() -> void:
 		var action: String = ITEMS[i][1]
 		var r := _slot_rect(i)
 		_canvas.draw_rect(r.grow(-2), SLOT_HOVER if i == _hover else SLOT)
+		if _active.get(item, false):
+			_canvas.draw_rect(r.grow(-3), ACTIVE, false, 2.0)
 		var icon_r := Rect2(r.position + Vector2(PAD, PAD), Vector2(16, 16) * scale_px)
 		var frac := 0.0 if action == "" else state.care.cooldown_fraction(action, now)
 		var dim: bool = frac > 0.0 or bool(_busy.get(item, false))

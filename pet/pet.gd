@@ -32,6 +32,7 @@ var state := State.WANDER
 var rig: PetRig
 var busy := false  # doing something in place (eating, bath): stands still
 var hovered := false  # mouse over the pet with no button held (stands still to be petted)
+var sleeping := false  # asleep: stands still, slow breathing, no leg shuffle or blinking
 
 var _scale := 2
 var _form := 0
@@ -176,6 +177,13 @@ func set_busy(on: bool, why := "care") -> void:
 	else:
 		_busy_why.erase(why)
 	busy = not _busy_why.is_empty()
+
+
+## Asleep (or awake again): stands still with the sleep face, breathing slowly.
+func set_sleeping(on: bool) -> void:
+	sleeping = on
+	set_busy(on, "sleep")
+	rig.set_rest("sleep" if on else "idle")
 
 
 ## Is a screen point over the pet's body (its clickable shape)?
@@ -491,7 +499,7 @@ func _animate(delta: float) -> void:
 	else:
 		# Resting: now and then the legs shuffle (one slow ripple down the body).
 		_fidget_left -= delta
-		if _fidget_left <= 0.0:
+		if _fidget_left <= 0.0 and not sleeping:
 			_fidget_left = randf_range(_fidget_min, _fidget_max)
 			_fidget_end = _leg_clock + _fidget_frames
 		if _leg_clock < _fidget_end:
@@ -506,14 +514,15 @@ func _animate(delta: float) -> void:
 			offsets[k] += roundi(sin(_t * _bob_speed - k * _bob_phase) * _bob_amp)
 	elif resting and _breathe_amp > 0:
 		# Slow "breathing" wave down the body so it never looks frozen.
+		var bs := _breathe_speed * (0.5 if sleeping else 1.0)  # slower breathing asleep
 		for k in offsets.size():
-			offsets[k] += roundi(sin(_t * _breathe_speed - k * _breathe_phase) * _breathe_amp)
+			offsets[k] += roundi(sin(_t * bs - k * _breathe_phase) * _breathe_amp)
 	rig.apply_pose(offsets)
 
 	_blink_left -= delta
 	if _blink_left <= 0.0:
 		_blink_left = randf_range(_blink_min, _blink_max)
-		if rig.head.animation == &"head_idle":
+		if rig.head.animation == &"head_idle" and not sleeping:
 			rig.play_head("blink")
 
 

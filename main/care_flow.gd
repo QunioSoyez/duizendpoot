@@ -10,6 +10,11 @@ extends Node
 ## Play: drag the ball out and fling it (let go while moving); it flies, bounces
 ## and rolls to a stop. The pet chases it, picks it up and carries it back to
 ## the toolbar. Food and ball are never out together (both send the pet somewhere).
+## Sleep: the toolbar's Sleep button or a click on the log sends the pet to bed
+## beside the log (Zzz's). It wakes at Energy 100, or when clicked (pet, log or
+## Sleep button). Using another care item wakes it first.
+## Needs: while awake, a meter at or below [emotes] low shows its emote bubble
+## over the head now and then (low Energy shows a little Zzz instead).
 
 const FOOD_TEX := preload("res://art/items/food.png")
 const SPONGE_TEX := preload("res://art/items/sponge.png")
@@ -17,10 +22,20 @@ const BALL_TEX := preload("res://art/items/ball.png")
 const HEART_TEX := preload("res://art/emotes/heart.png")
 const BUBBLE_TEX := preload("res://art/fx/bubble.png")
 const SPARKLE_TEX := preload("res://art/fx/sparkle.png")
+const ZZZ_TEX := preload("res://art/fx/zzz.png")
+## Meter -> its "I need this" emote bubble (Energy uses Zzz's instead).
+const EMOTES := {
+	"fullness": preload("res://art/emotes/food.png"),
+	"cleanliness": preload("res://art/emotes/stink.png"),
+	"fun": preload("res://art/emotes/question.png"),
+	"affection": preload("res://art/emotes/heart_broken.png"),
+}
+const NEED_ORDER := ["fullness", "energy", "cleanliness", "fun", "affection"]
 const MAX_FX := 16  # effect windows on screen at once
 
 enum Feed { NONE, DRAG, GO, EAT }
 enum Play { NONE, DRAG, FETCH, CARRY }
+enum Sleep { AWAKE, GO, ASLEEP }
 
 var state: GameState    # all set by main before add_child
 var pet: Pet
@@ -44,6 +59,16 @@ var _fx_count := 0
 var _ball: ItemWindow
 var _play := Play.NONE
 var _fetch_speed := 140.0
+var _sleep := Sleep.AWAKE
+var _sleep_speed := 70.0
+var _spot_dy := 16.0
+var _zzz_every := 1.2
+var _zzz_t := 0.0
+var _emote_low := 25.0
+var _emote_every := 10.0
+var _emote_seconds := 2.5
+var _emote_t := 3.0  # first check a few seconds after start
+var _emote_next := 0
 
 
 func _ready() -> void:
@@ -51,6 +76,12 @@ func _ready() -> void:
 	_scrub_px = float(tuning.get_value("care", "scrub_px", _scrub_px))
 	_bubble_every = float(tuning.get_value("care", "bubble_every", _bubble_every))
 	_fetch_speed = float(tuning.get_value("play", "fetch_speed", _fetch_speed))
+	_sleep_speed = float(tuning.get_value("sleep", "walk_speed", _sleep_speed))
+	_spot_dy = float(tuning.get_value("sleep", "spot_dy", _spot_dy))
+	_zzz_every = float(tuning.get_value("sleep", "zzz_every", _zzz_every))
+	_emote_low = float(tuning.get_value("emotes", "low", _emote_low))
+	_emote_every = float(tuning.get_value("emotes", "every", _emote_every))
+	_emote_seconds = float(tuning.get_value("emotes", "show_seconds", _emote_seconds))
 	pet.rubbed.connect(_on_pet_rubbed)
 	toolbar.item_pressed.connect(_on_item_pressed)
 	toolbar.mouse_released.connect(_on_toolbar_released)
@@ -75,9 +106,18 @@ func _process(delta: float) -> void:
 			pet.go_to(_approach(_ball.center()), _fetch_speed)  # follows the ball as it rolls
 		Play.CARRY:
 			_ball.set_center(pet.mouth_position())
+	if _sleep == Sleep.ASLEEP:
+		_sleep_step(delta)
+	_emote_t -= delta
+	if _emote_t <= 0.0:
+		_emote_t = _emote_every
+		if _sleep == Sleep.AWAKE and pet.visible:
+			_show_need()
 
 
 func _on_item_pressed(item: String) -> void:
+	if item != "sleep" and _sleep != Sleep.AWAKE:
+		wake("woken up for the %s" % item)
 	match item:
 		"food":
 			_start_feed()
@@ -85,8 +125,8 @@ func _on_item_pressed(item: String) -> void:
 			_start_clean()
 		"ball":
 			_start_play()
-		_:
-			print("Toolbar: %s comes in a later step" % item)
+		"sleep":
+			toggle_sleep()
 
 
 ## The toolbar keeps the mouse while its button is held (Windows), so a release
@@ -175,6 +215,8 @@ func _on_pet_reached() -> void:
 		_pick_up_ball()
 	elif _play == Play.CARRY:
 		_ball_home()
+	elif _sleep == Sleep.GO:
+		_fall_asleep()
 
 
 ## Picked up mid-meal: it goes back to the food once it's let go.
@@ -326,6 +368,96 @@ func _end_play(why: String) -> void:
 	print("Play: ", why)
 
 
+# ---------------------------------------------------------------- sleep
+
+## Sleep button / click on the log: off to bed, or wake up if already going/asleep.
+func toggle_sleep() -> void:
+	if _sleep == Sleep.AWAKE:
+		_go_to_bed()
+	else:
+		wake("woken up")
+
+
+## A quick click on the pet: wakes it if it's asleep or on its way to bed.
+## Returns true if it did (so the click doesn't also open the meters panel).
+func try_wake() -> bool:
+	if _sleep == Sleep.AWAKE:
+		return false
+	wake("woken up")
+	return true
+
+
+func wake(why: String) -> void:
+	if _sleep == Sleep.GO:
+		pet.cancel_goal()
+	elif _sleep == Sleep.ASLEEP:
+		state.asleep = false
+		pet.set_sleeping(false)
+		pet.play_head("happy")
+	_sleep = Sleep.AWAKE
+	toolbar.set_active("sleep", false)
+	print("Sleep: %s (Energy %.0f)" % [why, state.meters.get_meter("energy")])
+
+
+func _go_to_bed() -> void:
+	# Anything out on the desktop gets put away first.
+	if _food != null:
+		_end_feed("put away for bedtime")
+	if _ball != null:
+		_end_play("put away for bedtime")
+	if _sponge != null:
+		_end_clean("put away for bedtime")
+	_sleep = Sleep.GO
+	toolbar.set_active("sleep", true)
+	pet.go_to(_bed_spot(), _sleep_speed)
+	print("Sleep: off to bed")
+
+
+## Head just above the log, a bit in from its left edge; the body lies to the
+## left, over the toolbar (curled up beside the log until Phase 5's real home).
+func _bed_spot() -> Vector2:
+	var r := Rect2(home.screen_rect())
+	return Vector2(r.position.x + r.size.x * 0.3, r.position.y - _spot_dy)
+
+
+func _fall_asleep() -> void:
+	_sleep = Sleep.ASLEEP
+	state.asleep = true
+	pet.set_sleeping(true)
+	_zzz_t = 0.0
+	print("Sleep: zzz (Energy %.0f)" % state.meters.get_meter("energy"))
+
+
+func _sleep_step(delta: float) -> void:
+	if state.meters.get_meter("energy") >= 100.0:
+		wake("fully rested")
+		return
+	_zzz_t -= delta
+	if _zzz_t <= 0.0 and pet.visible:
+		_zzz_t = _zzz_every
+		_fx(ZZZ_TEX, 3, pet.head_position() + Vector2(0, -16), 30.0, 1.8, randf_range(4, 14))
+
+
+# ---------------------------------------------------------------- needs (emote bubbles)
+
+## Shows one low meter's emote over the head, taking turns when several are low.
+func _show_need() -> void:
+	var low: Array[String] = []
+	for n in NEED_ORDER:
+		if state.meters.get_meter(n) <= _emote_low:
+			low.append(n)
+	if low.is_empty():
+		return
+	var need := low[_emote_next % low.size()]
+	_emote_next += 1
+	var above := func() -> Vector2: return pet.head_position() + Vector2(0, -36)
+	var at: Vector2 = above.call()
+	if need == "energy":
+		_fx(ZZZ_TEX, 3, at, 16.0, 1.6, 6.0)  # tired: a little yawn of Zzz's
+	else:
+		_fx(EMOTES[need], 1, at, 4.0, _emote_seconds, 0.0, above, 0.8)
+
+
 # ---------------------------------------------------------------- effects
 
 ## A few hearts float up from the pet's head.
@@ -337,8 +469,9 @@ func _hearts() -> void:
 
 
 ## Starts a floating effect window at a screen point (skipped if too many are up).
+## follow (optional) makes it track a moving point instead of staying at `at`.
 func _fx(tex: Texture2D, frames: int, at: Vector2, rise: float, life: float,
-		drift := 0.0) -> void:
+		drift := 0.0, follow := Callable(), fade_from := 0.6) -> void:
 	if _fx_count >= MAX_FX:
 		return
 	var f := FxWindow.new()
@@ -349,6 +482,8 @@ func _fx(tex: Texture2D, frames: int, at: Vector2, rise: float, life: float,
 	f.rise = rise
 	f.life = life
 	f.drift = drift
+	f.follow = follow
+	f.fade_from = fade_from
 	f.tree_exited.connect(func() -> void: _fx_count -= 1)
 	_fx_count += 1
 	add_child(f)
