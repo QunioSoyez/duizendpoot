@@ -82,6 +82,7 @@ func _start_feed() -> void:
 	_food.grabbed.connect(_on_food_grabbed)
 	toolbar.set_busy("food", true)
 	_feed = Feed.DRAG
+	_eat_t = 0.0  # each new food starts whole (a meal interrupted by a drag keeps its progress)
 	_food.begin_drag()
 
 
