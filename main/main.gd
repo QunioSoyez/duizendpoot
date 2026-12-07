@@ -168,6 +168,9 @@ func _on_menu(id: int) -> void:
 
 ## Dev (Phase 5 step 1): sends the pet into the log, or brings it back out.
 func _dev_home() -> void:
+	if care_flow.is_sleeping():
+		print("Home (dev): ignored while it's asleep or going to bed (use Sleep or click the log)")
+		return
 	if pet.is_inside():
 		home.set_occupied(false)
 		pet.leave_home(home.door_position())

@@ -10,9 +10,13 @@ extends Node
 ## Play: drag the ball out and fling it (let go while moving); it flies, bounces
 ## and rolls to a stop. The pet chases it, picks it up and carries it back to
 ## the toolbar. Food and ball are never out together (both send the pet somewhere).
-## Sleep: the toolbar's Sleep button or a click on the log sends the pet to bed
-## beside the log (Zzz's). It wakes at Energy 100, or when clicked (pet, log or
-## Sleep button). Using another care item wakes it first.
+## Sleep (Phase 5): the toolbar's Sleep button or a click on the log sends the
+## pet into the log to sleep (Zzz's float out of the hole). It wakes and crawls
+## out at Energy 100, or on a log click / the Sleep button. Food, Sponge or Ball
+## pressed while it's asleep only gets Zzz's from the log. On its way there
+## (still walking), a click on it or a care item calls bedtime off.
+## Tired (Energy <= [tired] energy): half speed, no chasing; after a short tired
+## spell it goes to bed on its own. Woken while still tired, it stays up a while first.
 ## Needs: while awake, a meter at or below [emotes] low shows its emote bubble
 ## over the head now and then (low Energy shows a little Zzz instead).
 
@@ -60,10 +64,16 @@ var _ball: ItemWindow
 var _play := Play.NONE
 var _fetch_speed := 140.0
 var _sleep := Sleep.AWAKE
-var _sleep_speed := 70.0
-var _spot_dy := 16.0
 var _zzz_every := 1.2
 var _zzz_t := 0.0
+var _wake_on_arrival := false  # woken while already crawling in: comes straight back out
+var _swallow_click := false    # the click that picked it up off its bed trip doesn't open the meters
+var _tired_energy := 20.0
+var _spell_min := 30.0
+var _spell_max := 60.0
+var _stay_up := 300.0
+var _bed_t := -1.0     # tired spell: seconds until it goes to bed (< 0 = not counting)
+var _stay_up_t := 0.0  # woken while tired: seconds it stays up before the tired spell starts
 var _emote_low := 25.0
 var _emote_every := 10.0
 var _emote_seconds := 2.5
@@ -76,18 +86,22 @@ func _ready() -> void:
 	_scrub_px = float(tuning.get_value("care", "scrub_px", _scrub_px))
 	_bubble_every = float(tuning.get_value("care", "bubble_every", _bubble_every))
 	_fetch_speed = float(tuning.get_value("play", "fetch_speed", _fetch_speed))
-	_sleep_speed = float(tuning.get_value("sleep", "walk_speed", _sleep_speed))
-	_spot_dy = float(tuning.get_value("sleep", "spot_dy", _spot_dy))
 	_zzz_every = float(tuning.get_value("sleep", "zzz_every", _zzz_every))
 	_emote_low = float(tuning.get_value("emotes", "low", _emote_low))
 	_emote_every = float(tuning.get_value("emotes", "every", _emote_every))
 	_emote_seconds = float(tuning.get_value("emotes", "show_seconds", _emote_seconds))
+	_tired_energy = float(tuning.get_value("tired", "energy", _tired_energy))
+	_spell_min = float(tuning.get_value("tired", "spell_min", _spell_min))
+	_spell_max = maxf(_spell_min, float(tuning.get_value("tired", "spell_max", _spell_max)))
+	_stay_up = float(tuning.get_value("tired", "stay_up", _stay_up))
 	pet.rubbed.connect(_on_pet_rubbed)
 	toolbar.item_pressed.connect(_on_item_pressed)
 	toolbar.mouse_released.connect(_on_toolbar_released)
 	pet.reached_goal.connect(_on_pet_reached)
 	pet.drag_started.connect(_on_pet_drag_started)
 	pet.drag_ended.connect(_on_pet_drag_ended)
+	pet.entered_home.connect(_on_pet_entered_home)
+	pet.home_cancelled.connect(_on_pet_home_cancelled)
 
 
 func _process(delta: float) -> void:
@@ -108,6 +122,8 @@ func _process(delta: float) -> void:
 			_ball.set_center(pet.mouth_position())
 	if _sleep == Sleep.ASLEEP:
 		_sleep_step(delta)
+	elif _sleep == Sleep.AWAKE:
+		_tired_step(delta)
 	_emote_t -= delta
 	if _emote_t <= 0.0:
 		_emote_t = _emote_every
@@ -116,11 +132,16 @@ func _process(delta: float) -> void:
 
 
 func _on_item_pressed(item: String) -> void:
-	if pet.in_home():
-		print("Care: %s ignored (pet is in the log)" % item)  # Phase 5 steps 2-4 decide what these do
+	if item == "sleep":
+		toggle_sleep()
 		return
-	if item != "sleep" and _sleep != Sleep.AWAKE:
-		wake("woken up for the %s" % item)
+	if _sleep == Sleep.GO and pet.cancel_home():
+		_awake("woken up for the %s" % item)  # still walking to bed: stays out for it
+	if pet.in_home():
+		if _sleep != Sleep.AWAKE:
+			_zzz_from_hole()  # asleep (or crawling in to sleep): Zzz's answer from the log
+		print("Care: %s ignored (pet is in the log)" % item)  # step 4: food lures it out
+		return
 	match item:
 		"food":
 			_start_feed()
@@ -128,8 +149,6 @@ func _on_item_pressed(item: String) -> void:
 			_start_clean()
 		"ball":
 			_start_play()
-		"sleep":
-			toggle_sleep()
 
 
 ## The toolbar keeps the mouse while its button is held (Windows), so a release
@@ -218,8 +237,6 @@ func _on_pet_reached() -> void:
 		_pick_up_ball()
 	elif _play == Play.CARRY:
 		_ball_home()
-	elif _sleep == Sleep.GO:
-		_fall_asleep()
 
 
 ## Picked up mid-meal: it goes back to the food once it's let go.
@@ -232,12 +249,20 @@ func _on_pet_drag_started() -> void:
 func _on_pet_drag_ended() -> void:
 	if _feed == Feed.GO:
 		_send_pet_to_food()
+	# clicked (if it was a click) comes right after this; forget the swallowed click after that.
+	_clear_swallow_click.call_deferred()
+
+
+func _clear_swallow_click() -> void:
+	_swallow_click = false
 
 
 func _end_feed(why: String) -> void:
 	if _food != null:
 		_food.queue_free()
 		_food = null
+	if _feed == Feed.EAT:
+		pet.set_busy(false, "eat")  # put away mid-meal (e.g. bedtime): don't leave it standing frozen
 	if _feed == Feed.GO or _feed == Feed.EAT:
 		pet.cancel_goal()
 	_feed = Feed.NONE
@@ -373,39 +398,62 @@ func _end_play(why: String) -> void:
 
 # ---------------------------------------------------------------- sleep
 
-## Sleep button / click on the log: off to bed, or wake up if already going/asleep.
+## Sleep button / click on the log: off to bed, or wake up if going/asleep.
 func toggle_sleep() -> void:
-	if pet.in_home():
-		print("Sleep: ignored (pet is in the log)")  # Phase 5 steps 2-4 decide what a log click does
-		return
-	if _sleep == Sleep.AWAKE:
-		_go_to_bed()
-	else:
+	if _sleep != Sleep.AWAKE:
 		wake("woken up")
+	elif pet.in_home():
+		print("Sleep: ignored (pet is in the log)")  # step 4 decides what a log click does while hiding
+	else:
+		_go_to_bed("off to bed")
 
 
-## A quick click on the pet: wakes it if it's asleep or on its way to bed.
-## Returns true if it did (so the click doesn't also open the meters panel).
+## A quick click on the pet: wakes it if it's on its way to bed (and swallows
+## the click that picked it up off its bed trip). Returns true if the click was
+## used (so it doesn't also open the meters panel).
 func try_wake() -> bool:
+	if _swallow_click:
+		_swallow_click = false
+		return true
 	if _sleep == Sleep.AWAKE:
 		return false
 	wake("woken up")
 	return true
 
 
+func is_sleeping() -> bool:
+	return _sleep != Sleep.AWAKE
+
+
+## Wakes it: still walking to the log = bedtime's off; already crawling in =
+## comes straight back out once inside; asleep = crawls out of the log.
 func wake(why: String) -> void:
-	if _sleep == Sleep.GO:
-		pet.cancel_goal()
-	elif _sleep == Sleep.ASLEEP:
-		state.asleep = false
-		pet.set_sleeping(false)
-		pet.play_head("happy")
+	match _sleep:
+		Sleep.AWAKE:
+			return
+		Sleep.GO:
+			if not pet.cancel_home():
+				_wake_on_arrival = true
+				toolbar.set_active("sleep", false)
+				print("Sleep: %s (already crawling in; coming straight back out)" % why)
+				return
+		Sleep.ASLEEP:
+			state.asleep = false
+			_come_out()
+	_awake(why)
+
+
+## Awake again. Still tired? It stays up for [tired] stay_up before the next tired spell.
+func _awake(why: String) -> void:
 	_sleep = Sleep.AWAKE
+	_wake_on_arrival = false
 	toolbar.set_active("sleep", false)
-	print("Sleep: %s (Energy %.0f)" % [why, state.meters.get_meter("energy")])
+	_bed_t = -1.0
+	_stay_up_t = _stay_up if _energy() <= _tired_energy else 0.0
+	print("Sleep: %s (Energy %.0f)" % [why, _energy()])
 
 
-func _go_to_bed() -> void:
+func _go_to_bed(why: String) -> void:
 	# Anything out on the desktop gets put away first.
 	if _food != null:
 		_end_feed("put away for bedtime")
@@ -414,34 +462,79 @@ func _go_to_bed() -> void:
 	if _sponge != null:
 		_end_clean("put away for bedtime")
 	_sleep = Sleep.GO
+	_wake_on_arrival = false
 	toolbar.set_active("sleep", true)
-	pet.go_to(_bed_spot(), _sleep_speed)
-	print("Sleep: off to bed")
+	pet.set_tired(false)  # the log trip has its own speeds
+	pet.enter_home(home.door_position())
+	print("Sleep: ", why)
 
 
-## Head just above the log, a bit in from its left edge; the body lies to the
-## left, over the toolbar (curled up beside the log until Phase 5's real home).
-func _bed_spot() -> Vector2:
-	var r := Rect2(home.screen_rect())
-	return Vector2(r.position.x + r.size.x * 0.3, r.position.y - _spot_dy)
-
-
-func _fall_asleep() -> void:
+func _on_pet_entered_home() -> void:
+	if _sleep != Sleep.GO:
+		return  # dev trip (or hiding, step 4)
+	if _wake_on_arrival:
+		_awake("woken on the way in")
+		_come_out.call_deferred()  # after main has shown the eyes in the hole
+		return
 	_sleep = Sleep.ASLEEP
 	state.asleep = true
-	pet.set_sleeping(true)
-	_zzz_t = 0.0
-	print("Sleep: zzz (Energy %.0f)" % state.meters.get_meter("energy"))
+	_zzz_t = 0.5
+	print("Sleep: zzz in the log (Energy %.0f)" % _energy())
+
+
+## Picked up while walking to bed: bedtime's off.
+func _on_pet_home_cancelled() -> void:
+	if _sleep == Sleep.GO:
+		_swallow_click = true  # the click that picked it up doesn't also open the meters
+		_awake("picked up on the way to bed")
+
+
+func _come_out() -> void:
+	home.set_occupied(false)
+	pet.leave_home(home.door_position())
 
 
 func _sleep_step(delta: float) -> void:
-	if state.meters.get_meter("energy") >= 100.0:
+	if _energy() >= 100.0:
 		wake("fully rested")
 		return
 	_zzz_t -= delta
-	if _zzz_t <= 0.0 and pet.visible:
+	if _zzz_t <= 0.0:
 		_zzz_t = _zzz_every
-		_fx(ZZZ_TEX, pet.head_position() + Vector2(0, -16), 30.0, 1.8, randf_range(4, 14))
+		_zzz_from_hole()
+
+
+## A Zzz floats up and away from the hole in the log.
+func _zzz_from_hole() -> void:
+	if home.visible:
+		_fx(ZZZ_TEX, home.door_position() + Vector2(-4, -6), 30.0, 1.8, randf_range(-14, -4))
+
+
+## Tired (Energy at or below [tired] energy): slower and no chasing; after a tired
+## spell of [tired] spell_min-spell_max seconds it goes to bed on its own (not
+## while an item is out or it's being held).
+func _tired_step(delta: float) -> void:
+	var tired := _energy() <= _tired_energy and not pet.in_home()
+	pet.set_tired(tired)
+	if not tired:
+		_bed_t = -1.0
+		if _energy() > _tired_energy:
+			_stay_up_t = 0.0
+		return
+	if _stay_up_t > 0.0:
+		_stay_up_t -= delta
+		return
+	if _bed_t < 0.0:
+		_bed_t = randf_range(_spell_min, _spell_max)
+		print("Sleep: tired; bed in %.0f s" % _bed_t)
+	_bed_t -= delta
+	if _bed_t <= 0.0 and _food == null and _ball == null and _sponge == null \
+			and pet.state != Pet.State.DRAG:
+		_go_to_bed("tired, off to bed on its own")
+
+
+func _energy() -> float:
+	return state.meters.get_meter("energy")
 
 
 # ---------------------------------------------------------------- needs (emote bubbles)

@@ -41,6 +41,7 @@ var rig: PetRig
 var busy := false  # doing something in place (eating, bath): stands still
 var hovered := false  # mouse over the pet with no button held (stands still to be petted)
 var sleeping := false  # asleep: stands still, slow breathing, no leg shuffle or blinking
+var tired := false  # Energy low (Phase 5): walks slower ([tired] speed_factor), never chases
 var home_step := HomeStep.NONE
 
 var _scale := 2
@@ -124,6 +125,7 @@ var _home_walk := 70.0
 var _home_crawl := 35.0
 var _home_turn_left := 0.0
 var _home_after_turn := HomeStep.APPROACH
+var _tired_factor := 0.5
 
 
 func _init() -> void:
@@ -202,6 +204,14 @@ func set_sleeping(on: bool) -> void:
 	rig.set_rest("sleep" if on else "idle")
 
 
+## Tired (Energy low): walks at [tired] speed_factor and doesn't chase the mouse.
+## Log trips keep their own speeds.
+func set_tired(on: bool) -> void:
+	if on != tired:
+		print("Pet: ", "tired" if on else "not tired any more")
+	tired = on
+
+
 ## Is a screen point over the pet's body (its clickable shape)?
 func is_over(p: Vector2) -> bool:
 	var local := p - Vector2(position)
@@ -262,6 +272,21 @@ func leave_home(door: Vector2) -> void:
 	mouse_passthrough = false
 	home_step = HomeStep.CRAWL_OUT
 	print("Home: coming out")
+
+
+## Calls off a trip to the log while it's still walking there (not once it has
+## started crawling in). Returns true if it did. Doesn't emit home_cancelled.
+func cancel_home() -> bool:
+	if home_step != HomeStep.APPROACH and home_step != HomeStep.TURN:
+		return false
+	home_step = HomeStep.NONE
+	rig.show_all_pieces()
+	_vel = Vector2.ZERO
+	if state != State.DRAG:
+		state = State.WANDER
+	_rest_left = randf_range(_rest_min, _rest_max)
+	print("Home: trip cancelled")
+	return true
 
 
 ## Busy with the log (going in, inside, or coming out).
@@ -329,6 +354,7 @@ func _read_tuning() -> void:
 	_layout_seconds = float(_cfg("window", "layout_seconds", _layout_seconds))
 	_home_walk = float(_cfg("home", "walk_speed", _home_walk))
 	_home_crawl = float(_cfg("home", "crawl_speed", _home_crawl))
+	_tired_factor = clampf(float(_cfg("tired", "speed_factor", _tired_factor)), 0.1, 1.0)
 
 
 func _read_area() -> void:
@@ -438,7 +464,8 @@ func _steer(delta: float, mouse: Vector2) -> void:
 		state = State.WANDER
 		_vel = Vector2.ZERO
 		return
-	var chasing := chase_on and not _has_goal and _t - _mouse_moved_at < _chase_idle
+	var chasing := chase_on and not tired and not _has_goal and _t - _mouse_moved_at < _chase_idle
+	var pace := _tired_factor if tired else 1.0
 	state = State.CHASE if chasing else State.WANDER
 	var want := Vector2.ZERO
 	if _has_goal:
@@ -448,7 +475,7 @@ func _steer(delta: float, mouse: Vector2) -> void:
 			_has_goal = false
 			reached_goal.emit()
 		else:
-			want = _arrive(g, _goal_speed if _goal_speed > 0.0 else _chase_speed, 0.0)
+			want = _arrive(g, (_goal_speed if _goal_speed > 0.0 else _chase_speed) * pace, 0.0)
 	elif chasing:
 		_has_target = false
 		_rest_left = 0.0
@@ -463,7 +490,7 @@ func _steer(delta: float, mouse: Vector2) -> void:
 			_has_target = false
 			_rest_left = randf_range(_rest_min, _rest_max)
 		else:
-			want = _arrive(_target, _wander_speed, 0.0)
+			want = _arrive(_target, _wander_speed * pace, 0.0)
 	_vel = _vel.move_toward(want, _accel * delta)
 
 	# Moving backwards (tail first)? Stop and turn around.
@@ -846,12 +873,9 @@ func _on_window_input(event: InputEvent) -> void:
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT:
 		if mb.pressed and home_step != HomeStep.NONE:
-			if home_step != HomeStep.APPROACH:
+			if not cancel_home():
 				return  # going through the hole: can't be picked up
-			home_step = HomeStep.NONE  # picked up on the way: trip's off
-			rig.show_all_pieces()
-			print("Home: trip cancelled (picked up)")
-			home_cancelled.emit()
+			home_cancelled.emit()  # picked up on the way: trip's off
 		if mb.pressed:
 			state = State.DRAG
 			_press_mouse = Vector2(DisplayServer.mouse_get_position())
