@@ -157,14 +157,16 @@ All points are in art pixels, measured from the **top-left of a frame**, with th
 
 | Item | File(s) | Frame | Frames |
 | --- | --- | --- | --- |
-| Log home | `home/log.png` | 48×24 | 1 (+ later a door-shadow frame) |
-| Food | `items/food.png` | 12×12 | 1 |
-| Sponge | `items/sponge.png` | 12×10 | 1 |
-| Ball | `items/ball.png` | 8×8 | 1 |
-| Leaf | `items/leaf.png` | 10×8 | 1 |
-| Emote bubbles | `emotes/food.png`, `stink.png`, `question.png`, `heart_broken.png`, `heart.png` | 16×16 | 1 each |
-| Toolbar icons | `ui/icon_food.png`, `icon_sponge.png`, `icon_ball.png`, `icon_sleep.png` | 16×16 | 1 each |
-| Particles | `fx/sparkle.png`, `bubble.png`, `zzz.png`, `pop.png` | 8×8 | 1-4 |
+| Log home | `home/log.png` | 48×24 | 2 (empty; pet inside = eyes in the hole). Hole centre (7, 12) = `Home.DOOR` |
+| Food | `items/food.png` | 32×32 | 1 |
+| Sponge | `items/sponge.png` | 32×32 | 1 |
+| Ball | `items/ball.png` | 32×32 | 1 |
+| Leaf | `items/leaf.png` | 32×32 | 1 |
+| Emote bubbles | `emotes/food.png` (same apple as the food item), `stink.png`, `question.png`, `heart_broken.png`, `heart.png` | 32×32 | 1 each |
+| Toolbar icons | `ui/icon_food.png`, `icon_sponge.png`, `icon_ball.png`, `icon_sleep.png` | 32×32 | 1 each |
+| Particles | `fx/sparkle.png`, `bubble.png`, `zzz.png`, `pop.png` | 32×32 | 1 (more frames allowed: one row of square frames; the code counts them) |
+
+*(Changed Dec 7: Michael drew the items, emotes, icons and particles at **32×32**. They show at **1×** (32 px on screen; tuning `[pet] item_scale`), while the pet stays at 2×. The extra detail was worth the mixed pixel size.)*
 | Tray/app icon | from `Duizendpoot-logo` / `favicon.ico` | 16, 32, 48, 256 | — |
 
 ---

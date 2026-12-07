@@ -42,7 +42,7 @@ var pet: Pet
 var toolbar: CareToolbar
 var home: Home
 var tuning: ConfigFile
-var scale_px := 2
+var item_scale := 1  # size of items and effects on screen (tuning [pet] item_scale)
 
 var _eat_seconds := 2.5
 var _food: ItemWindow
@@ -149,7 +149,7 @@ func _over_ui(p: Vector2) -> bool:
 func _make_item(tex: Texture2D, throwable := false) -> ItemWindow:
 	var it := ItemWindow.new()
 	it.texture = tex
-	it.scale_px = scale_px
+	it.scale_px = item_scale
 	if throwable:
 		it.throwable = true
 		it.area = Rect2(pet.roam_area())
@@ -288,15 +288,15 @@ func _scrub_step() -> void:
 	_bubble_acc += moved
 	if _bubble_acc >= _bubble_every:
 		_bubble_acc = 0.0
-		_fx(BUBBLE_TEX, 2, c + Vector2(randf_range(-10, 10), randf_range(-6, 6)), 30.0, 0.9,
+		_fx(BUBBLE_TEX, c + Vector2(randf_range(-10, 10), randf_range(-6, 6)), 30.0, 0.9,
 			randf_range(-8, 8))
 	if _scrub >= _scrub_px:
 		state.do_care("clean")
 		pet.play_head("happy")
 		for i in 5:
-			_fx(BUBBLE_TEX, 2, c + Vector2(randf_range(-20, 20), randf_range(-8, 8)), 40.0, 1.1,
+			_fx(BUBBLE_TEX, c + Vector2(randf_range(-20, 20), randf_range(-8, 8)), 40.0, 1.1,
 				randf_range(-12, 12))
-		_fx(SPARKLE_TEX, 4, pet.head_position() + Vector2(0, -14), 20.0, 0.8)
+		_fx(SPARKLE_TEX, pet.head_position() + Vector2(0, -14), 20.0, 0.8)
 		_end_clean("clean!")
 
 
@@ -435,7 +435,7 @@ func _sleep_step(delta: float) -> void:
 	_zzz_t -= delta
 	if _zzz_t <= 0.0 and pet.visible:
 		_zzz_t = _zzz_every
-		_fx(ZZZ_TEX, 3, pet.head_position() + Vector2(0, -16), 30.0, 1.8, randf_range(4, 14))
+		_fx(ZZZ_TEX, pet.head_position() + Vector2(0, -16), 30.0, 1.8, randf_range(4, 14))
 
 
 # ---------------------------------------------------------------- needs (emote bubbles)
@@ -453,9 +453,9 @@ func _show_need() -> void:
 	var above := func() -> Vector2: return pet.head_position() + Vector2(0, -36)
 	var at: Vector2 = above.call()
 	if need == "energy":
-		_fx(ZZZ_TEX, 3, at, 16.0, 1.6, 6.0)  # tired: a little yawn of Zzz's
+		_fx(ZZZ_TEX, at, 16.0, 1.6, 6.0)  # tired: a little yawn of Zzz's
 	else:
-		_fx(EMOTES[need], 1, at, 4.0, _emote_seconds, 0.0, above, 0.8)
+		_fx(EMOTES[need], at, 4.0, _emote_seconds, 0.0, above, 0.8)
 
 
 # ---------------------------------------------------------------- effects
@@ -464,20 +464,19 @@ func _show_need() -> void:
 func _hearts() -> void:
 	var h := pet.head_position()
 	for i in 3:
-		_fx(HEART_TEX, 1, h + Vector2(randf_range(-14, 14), -16 - i * 6), 36.0, 1.2,
+		_fx(HEART_TEX, h + Vector2(randf_range(-14, 14), -16 - i * 6), 36.0, 1.2,
 			randf_range(-10, 10))
 
 
 ## Starts a floating effect window at a screen point (skipped if too many are up).
 ## follow (optional) makes it track a moving point instead of staying at `at`.
-func _fx(tex: Texture2D, frames: int, at: Vector2, rise: float, life: float,
+func _fx(tex: Texture2D, at: Vector2, rise: float, life: float,
 		drift := 0.0, follow := Callable(), fade_from := 0.6) -> void:
 	if _fx_count >= MAX_FX:
 		return
 	var f := FxWindow.new()
 	f.texture = tex
-	f.frames = frames
-	f.scale_px = scale_px
+	f.scale_px = item_scale
 	f.start = at
 	f.rise = rise
 	f.life = life

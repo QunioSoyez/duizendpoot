@@ -61,7 +61,7 @@ func _ready() -> void:
 	care_flow.toolbar = toolbar
 	care_flow.home = home
 	care_flow.tuning = tuning
-	care_flow.scale_px = px
+	care_flow.item_scale = maxi(1, int(tuning.get_value("pet", "item_scale", 1)))
 	add_child(care_flow)
 	home.clicked.connect(care_flow.toggle_sleep)
 	pet.entered_home.connect(_on_pet_entered_home)

@@ -5,7 +5,6 @@ extends Window
 ## Fully click-through. Can follow a moving point (emote bubbles over the head). Sheets are one row of square frames (SPEC §6).
 
 var texture: Texture2D  # all set before add_child
-var frames := 1
 var scale_px := 2
 var start := Vector2.ZERO  # centre on screen
 var rise := 24.0           # screen px it floats up over its life
@@ -33,7 +32,7 @@ func _init() -> void:
 func _ready() -> void:
 	_sprite = Sprite2D.new()
 	_sprite.texture = texture
-	_sprite.hframes = maxi(1, frames)
+	_sprite.hframes = maxi(1, texture.get_width() / texture.get_height())  # square frames in one row
 	_sprite.centered = false
 	_sprite.scale = Vector2(scale_px, scale_px)
 	add_child(_sprite)

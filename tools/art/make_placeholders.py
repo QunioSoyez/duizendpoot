@@ -29,26 +29,26 @@ FORMS = [
     dict(form=2, head=(28, 28), seg=(11, 20), tail=(14, 16), pitch=5, max_grown=15,
          head_color="armor_lt", sets=TEAL_ARMOR),
 ]
-OTHER = {  # path: (w, h, frames, color, letter)
+OTHER = {  # path: (w, h, frames, color, letter). Items/emotes/icons/fx: real 32x32 art by Michael (Dec 7) is in the repo; don't copy these placeholders over it.
     "home/log.png": (48, 24, 2, "brown", "L"),  # frame 2 = pet inside (eyes); see log_frames
-    "items/food.png": (12, 12, 1, "orange", "F"),
-    "items/sponge.png": (12, 10, 1, "wing", "S"),
-    "items/ball.png": (8, 8, 1, "orange_hi", "B"),
-    "items/leaf.png": (10, 8, 1, "green_dk", "L"),
-    "emotes/food.png": (16, 16, 1, "white", "F"),
-    "emotes/stink.png": (16, 16, 1, "white", "S"),
-    "emotes/question.png": (16, 16, 1, "white", "Z"),
-    "emotes/heart_broken.png": (16, 16, 1, "white", "B"),
-    "emotes/heart.png": (16, 16, 1, "white", "H"),
-    "ui/icon_food.png": (16, 16, 1, "orange", "F"),
-    "ui/icon_sponge.png": (16, 16, 1, "wing", "S"),
-    "ui/icon_ball.png": (16, 16, 1, "orange_hi", "B"),
-    "ui/icon_sleep.png": (16, 16, 1, "teal", "Z"),
+    "items/food.png": (32, 32, 1, "orange", "F"),
+    "items/sponge.png": (32, 32, 1, "wing", "S"),
+    "items/ball.png": (32, 32, 1, "orange_hi", "B"),
+    "items/leaf.png": (32, 32, 1, "green_dk", "L"),
+    "emotes/food.png": (32, 32, 1, "white", "F"),
+    "emotes/stink.png": (32, 32, 1, "white", "S"),
+    "emotes/question.png": (32, 32, 1, "white", "Z"),
+    "emotes/heart_broken.png": (32, 32, 1, "white", "B"),
+    "emotes/heart.png": (32, 32, 1, "white", "H"),
+    "ui/icon_food.png": (32, 32, 1, "orange", "F"),
+    "ui/icon_sponge.png": (32, 32, 1, "wing", "S"),
+    "ui/icon_ball.png": (32, 32, 1, "orange_hi", "B"),
+    "ui/icon_sleep.png": (32, 32, 1, "teal", "Z"),
     # SPEC says 1-4 frames for particles; these counts are a placeholder choice.
-    "fx/sparkle.png": (8, 8, 4, "wing_hi", ""),
-    "fx/bubble.png": (8, 8, 2, "teal_hi", ""),
-    "fx/zzz.png": (8, 8, 3, "white", ""),
-    "fx/pop.png": (8, 8, 4, "orange_hi", ""),
+    "fx/sparkle.png": (32, 32, 1, "wing_hi", ""),
+    "fx/bubble.png": (32, 32, 1, "teal_hi", ""),
+    "fx/zzz.png": (32, 32, 1, "white", ""),
+    "fx/pop.png": (32, 32, 1, "orange_hi", ""),
 }
 
 
