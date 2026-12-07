@@ -13,7 +13,7 @@ func before_each() -> void:
 func test_feed_changes_meters_and_gives_xp() -> void:
 	var xp := c.apply("feed", m, 0.0, "2026-12-06")
 	assert_eq(xp, 10)
-	assert_almost_eq(m.get_meter("fullness"), 80.0, 0.001)
+	assert_almost_eq(m.get_meter("fullness"), 100.0, 0.001)
 	assert_almost_eq(m.get_meter("energy"), 55.0, 0.001)
 	assert_almost_eq(m.get_meter("affection"), 53.0, 0.001)
 	assert_almost_eq(m.get_meter("fun"), 50.0, 0.001)
@@ -26,9 +26,12 @@ func test_play_can_lower_meters() -> void:
 	assert_almost_eq(m.get_meter("cleanliness"), 45.0, 0.001)
 
 
-func test_meters_stay_in_range() -> void:
-	m.set_meter("cleanliness", 90)
+func test_feed_and_clean_refill_from_any_level() -> void:
+	m.set_meter("fullness", 10)
+	m.set_meter("cleanliness", 3)
+	c.apply("feed", m, 0.0, "2026-12-06")
 	c.apply("clean", m, 0.0, "2026-12-06")
+	assert_eq(m.get_meter("fullness"), 100.0)
 	assert_eq(m.get_meter("cleanliness"), 100.0)
 
 

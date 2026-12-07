@@ -19,10 +19,11 @@ var _ready_at := {}    # action -> time it can be done again
 
 func _init() -> void:
 	# Starting values from design §5.2; tuning.cfg overrides them.
+	# Feed and Clean refill their meter (+100; meters stop at 100).
 	actions = {
-		"feed": {"meters": {"fullness": 30.0, "energy": 5.0, "affection": 3.0}, "xp": 10, "cooldown": 60.0},
+		"feed": {"meters": {"fullness": 100.0, "energy": 5.0, "affection": 3.0}, "xp": 10, "cooldown": 60.0},
 		"pet": {"meters": {"affection": 10.0, "fun": 5.0}, "xp": 5, "cooldown": 20.0},
-		"clean": {"meters": {"cleanliness": 40.0, "affection": 2.0}, "xp": 10, "cooldown": 60.0},
+		"clean": {"meters": {"cleanliness": 100.0, "affection": 2.0}, "xp": 10, "cooldown": 60.0},
 		"play": {"meters": {"fun": 30.0, "affection": 5.0, "energy": -10.0, "cleanliness": -5.0},
 			"xp": 15, "cooldown": 30.0},
 	}
