@@ -62,9 +62,9 @@ func test_away_leaves_a_meter_already_below_floor_alone() -> void:
 
 func test_asleep_raises_energy_and_halves_other_drops() -> void:
 	m.set_meter("energy", 20)
-	m.tick(2.0, Meters.Mode.ASLEEP)
-	assert_almost_eq(m.get_meter("energy"), 60.0, 0.001)    # +20/hr
-	assert_almost_eq(m.get_meter("fullness"), 72.0, 0.001)  # 80 - 8 * 0.5 * 2
+	m.tick(0.1, Meters.Mode.ASLEEP)  # 6 minutes
+	assert_almost_eq(m.get_meter("energy"), 60.0, 0.001)    # +400/hr * 0.1 h
+	assert_almost_eq(m.get_meter("fullness"), 79.6, 0.001)  # 80 - 8 * 0.5 * 0.1
 
 
 func test_zero_or_negative_time_changes_nothing() -> void:

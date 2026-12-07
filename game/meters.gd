@@ -11,7 +11,7 @@ var values := {}  # meter name -> float
 var decay := {}   # meter name -> drop per hour while the app is open
 var away_factor := 0.25
 var away_floor := 10.0
-var sleep_energy_gain := 20.0
+var sleep_energy_gain := 400.0
 var sleep_factor := 0.5
 var start_value := 80.0
 

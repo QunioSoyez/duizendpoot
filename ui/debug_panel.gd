@@ -9,6 +9,7 @@ const SPEEDS := [1.0, 10.0, 100.0]
 var state: GameState  # set by main before add_child
 
 var _sliders := {}  # meter name -> HSlider
+var _values := {}   # meter name -> Label showing its number
 var _happy: Label
 var _xp_edit: LineEdit  # plain text box: a SpinBox drops typed text whenever the panel re-lays out
 var _status: Label
@@ -36,6 +37,7 @@ func refresh() -> void:
 		var s: HSlider = _sliders[n]
 		s.set_value_no_signal(state.meters.get_meter(n))
 		s.tooltip_text = "%.1f" % state.meters.get_meter(n)
+		(_values[n] as Label).text = "%.1f" % state.meters.get_meter(n)
 	_happy.text = "Happiness (average): %.1f · care XP today %d/%d" % [state.meters.happiness(),
 		state.care.xp_today, state.care.daily_xp_cap]
 	var xm := state.xp_math
@@ -88,7 +90,7 @@ func _build() -> void:
 	# Meters
 	box.add_child(HSeparator.new())
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 3
 	box.add_child(grid)
 	for n in Meters.NAMES:
 		var l := Label.new()
@@ -98,10 +100,15 @@ func _build() -> void:
 		var s := HSlider.new()
 		s.max_value = 100
 		s.step = 1
-		s.custom_minimum_size = Vector2(240, 0)
+		s.custom_minimum_size = Vector2(200, 0)
 		s.value_changed.connect(func(v: float) -> void: state.set_meter(n, v))
 		grid.add_child(s)
 		_sliders[n] = s
+		var num := Label.new()
+		num.custom_minimum_size = Vector2(44, 0)
+		num.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		grid.add_child(num)
+		_values[n] = num
 	_happy = Label.new()
 	box.add_child(_happy)
 
