@@ -98,7 +98,7 @@ func _process(_delta: float) -> void:
 
 func _place_home() -> void:
 	_placed_area = pet.roam_area()
-	home.place(_placed_area)
+	home.place(_placed_area, toolbar.open_width())  # toolbar goes in the corner, right of the log
 	toolbar.place(home.screen_rect())
 
 

@@ -45,9 +45,11 @@ func _ready() -> void:
 	window_input.connect(_on_window_input)
 
 
-## Puts the log in the bottom-right corner of the work area.
-func place(area: Rect2i) -> void:
-	position = Vector2i(area.end.x - size.x - margin.x, area.end.y - size.y - margin.y)
+## Puts the log near the bottom-right corner of the work area, leaving
+## reserve_right screen px to its right for the care toolbar.
+func place(area: Rect2i, reserve_right := 0) -> void:
+	position = Vector2i(area.end.x - margin.x - reserve_right - size.x,
+		area.end.y - size.y - margin.y)
 
 
 func screen_rect() -> Rect2i:

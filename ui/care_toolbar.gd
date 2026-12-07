@@ -1,8 +1,9 @@
 class_name CareToolbar
 extends Window
-## Collapsible care toolbar beside the log home (design §4, plan Phase 4):
-## Food, Sponge, Ball and Sleep. The tab on the left collapses it toward the
-## home and opens it again (remembered in the save). An item on cooldown is
+## Collapsible care toolbar to the right of the log home (design §4, plan Phase 4;
+## moved to the right Dec 7 so the pet's way into the log is clear): Food,
+## Sponge, Ball and Sleep. The tab on the left (next to the log) collapses it
+## toward the home and opens it again (remembered in the save). An item on cooldown is
 ## dimmed, with a dark fill that drains as the cooldown runs out and the
 ## seconds left. Own small window; the whole bar is clickable.
 
@@ -75,14 +76,20 @@ func _process(_delta: float) -> void:
 
 # ---------------------------------------------------------------- public
 
-## Sits just left of the home, bottoms lined up. Call again when the home moves.
+## Sits just right of the home, bottoms lined up. Call again when the home moves.
 func place(home_rect: Rect2i) -> void:
 	_home = home_rect
 	var s := _bar_size()
 	size = s
-	position = Vector2i(home_rect.position.x - gap - s.x, home_rect.end.y - s.y)
+	position = Vector2i(home_rect.end.x + gap, home_rect.end.y - s.y)
 	mouse_passthrough_polygon = PackedVector2Array([Vector2.ZERO, Vector2(s.x, 0),
 		Vector2(s), Vector2(0, s.y)])
+
+
+## Width when open (screen px), plus the gap to the home: the room it needs
+## right of the log.
+func open_width() -> int:
+	return TAB_W + ITEMS.size() * _slot + EDGE + gap
 
 
 func set_open(open: bool) -> void:
@@ -152,9 +159,9 @@ func _draw_bar() -> void:
 	var s := Vector2(size)
 	_canvas.draw_rect(Rect2(Vector2.ZERO, s), BG)
 	_canvas.draw_rect(Rect2(Vector2.ONE, s - Vector2(2, 2)), BORDER, false, 2.0)
-	# Tab arrow: points toward the home (collapse) when open, away (open) when collapsed.
+	# Tab arrow: points toward the home (left: collapse) when open, away (open) when collapsed.
 	var c := Vector2(TAB_W / 2.0 + 1, s.y / 2.0)
-	var d := 1.0 if _open else -1.0
+	var d := -1.0 if _open else 1.0
 	_canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(-3 * d, -5),
 		c + Vector2(3 * d, 0), c + Vector2(-3 * d, 5)]), Color("#9aa7b8"))
 	if not _open:
