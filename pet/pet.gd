@@ -94,6 +94,7 @@ var _accel := 160.0
 var _slow_radius := 60.0
 var _idle_speed := 8.0
 var _flip_speed := 20.0
+var _back_speed := 45.0  # backing up to a spot under its own body (see _flip_helps)
 var _turn_pause := 0.25
 var _rest_min := 1.0
 var _rest_max := 4.0
@@ -366,6 +367,7 @@ func _read_tuning() -> void:
 	_slow_radius = maxf(1.0, float(_cfg("movement", "slow_radius", _slow_radius)))
 	_idle_speed = float(_cfg("movement", "idle_speed", _idle_speed))
 	_flip_speed = float(_cfg("movement", "flip_speed", _flip_speed))
+	_back_speed = float(_cfg("movement", "back_speed", _back_speed))
 	_turn_pause = float(_cfg("movement", "turn_pause", _turn_pause))
 	_rest_min = float(_cfg("wander", "rest_min", _rest_min))
 	_rest_max = float(_cfg("wander", "rest_max", _rest_max))
@@ -512,9 +514,11 @@ func _steer(delta: float, mouse: Vector2) -> void:
 	var pace := _tired_factor if tired else 1.0
 	state = State.CHASE if chasing else State.WANDER
 	var want := Vector2.ZERO
+	var dest := _anchor  # where it's heading this frame
 	if _has_goal:
 		var r := _anchor_range()
 		var g := _goal.clamp(r.position, r.end)  # a spot it can't fully reach: get as close as it can
+		dest = g
 		if _anchor.distance_to(g) <= 6.0:
 			_has_goal = false
 			reached_goal.emit()
@@ -524,6 +528,7 @@ func _steer(delta: float, mouse: Vector2) -> void:
 		_has_target = false
 		_rest_left = 0.0
 		want = _arrive(mouse, _chase_speed, _stop_distance)
+		dest = mouse
 	elif _rest_left > 0.0:
 		_rest_left -= delta
 	else:
@@ -535,14 +540,18 @@ func _steer(delta: float, mouse: Vector2) -> void:
 			_rest_left = randf_range(_rest_min, _rest_max)
 		else:
 			want = _arrive(_target, _wander_speed * pace, 0.0)
+			dest = _target
 	_vel = _vel.move_toward(want, _accel * delta)
 
-	# Moving backwards (tail first)? Stop and turn around.
+	# Moving backwards (tail first)? Stop and turn around, unless the spot is under
+	# its own body: then it backs up to it slowly instead.
 	if _vel.x * _facing < -_flip_speed:
-		state = State.TURN
-		_turn_left = _turn_pause
-		_vel = Vector2.ZERO
-		return
+		if _flip_helps(dest.x):
+			state = State.TURN
+			_turn_left = _turn_pause
+			_vel = Vector2.ZERO
+			return
+		_vel = _vel.limit_length(_back_speed)
 	var step := _vel * delta
 	_anchor += step
 	_record_trail(step.length())
@@ -596,6 +605,16 @@ func _pick_wander_target() -> Vector2:
 		if p.distance_to(_anchor) >= _min_distance:
 			break
 	return p
+
+
+## Would turning around put screen x in front of the head? Not if x is under the
+## body: the window stays put and the body mirrors inside it, so the head lands at
+## the other end with x behind it again, and it would turn forever (Phase 7 bug:
+## food dropped on the pet, or the mouse over its body while chasing).
+func _flip_helps(x: float) -> bool:
+	var hl := _head_local()
+	var other_head := _anchor.x - hl.x + float(_win_size.x) - hl.x
+	return (x - other_head) * float(-_facing) > 0.0
 
 
 func _flip() -> void:

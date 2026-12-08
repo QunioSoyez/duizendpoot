@@ -4,7 +4,9 @@ extends Node
 ## (menu order: design §4 / §9 Round 8; app settings in settings.cfg, game\settings.gd), and hides Godot's main window
 ## (shrunk to 1x1, click-through, "tool window" style so it has no taskbar
 ## button or Alt+Tab entry; design §4). Windows-only calls go through the DuizWin
-## GDExtension (bin\, source in native\); without it the app still runs, minus those features. The pet lives in its own child window.
+## GDExtension (bin\, source in native\): tool window, single instance, the Ctrl+Alt+D hide
+## hotkey, hiding while another app is full-screen, Start with Windows. Without it the
+## app still runs, minus those features. The pet lives in its own child window.
 ## Run from the repo root:
 ##   C:\games\GODOT\Godot_v4.6.2-stable_win64_console.exe --path .
 
@@ -31,6 +33,13 @@ var tray_menu: PopupMenu
 var size_menu: PopupMenu
 var _want_px := 0  # tray Pet size waiting to be applied (see _apply_pet_size)
 var win: RefCounted  # DuizWin GDExtension (Windows helpers); null if the DLL isn't there
+const RUN_NAME := "Duizendpoot"  # HKCU Run value name (Start with Windows)
+# Hidden = hidden by the user (tray, hotkey) OR another app is full-screen. The two are
+# kept apart so the full-screen check never shows a pet the user hid.
+var _user_hidden := false
+var _fullscreen_hidden := false
+var _fullscreen_every := 1.0  # tuning [fullscreen] check_seconds
+var _fullscreen_t := 0.0
 
 
 func _ready() -> void:
@@ -126,10 +135,14 @@ func _ready() -> void:
 
 	_make_tray()
 	pet.chase_changed.connect(_on_chase_changed)
+	_fullscreen_every = maxf(0.1, float(tuning.get_value("fullscreen", "check_seconds", 1.0)))
+	_register_hotkey(str(tuning.get_value("hotkey", "keys", "Ctrl+Alt+D")))
 	_tuck_root_window.call_deferred()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if win != null:
+		_windows_step(delta)
 	if pet.roam_area() != _placed_area:
 		_place_home()  # work area changed (display scale, taskbar)
 	_apply_pet_size()
@@ -184,7 +197,8 @@ func _make_tray() -> void:
 	tray_menu.add_check_item("Sound", Menu.SOUND)
 	_check(Menu.SOUND, settings.sound_on)
 	tray_menu.add_check_item("Start with Windows", Menu.AUTOSTART)
-	tray_menu.set_item_disabled(tray_menu.get_item_index(Menu.AUTOSTART), true)  # Phase 7 step 4
+	_check(Menu.AUTOSTART, win != null and win.get_run_value(RUN_NAME) != "")
+	tray_menu.set_item_disabled(tray_menu.get_item_index(Menu.AUTOSTART), not _autostart_allowed())
 	tray_menu.add_separator()
 	tray_menu.add_item("Help", Menu.HELP)
 	tray_menu.set_item_disabled(tray_menu.get_item_index(Menu.HELP), true)  # Phase 7 step 6
@@ -218,13 +232,13 @@ func _show_size_checks(px: int) -> void:
 ## Left-click on the tray icon = Show/Hide pet (right-click opens the menu).
 func _on_tray_pressed(button: int, _at: Vector2i) -> void:
 	if button == MOUSE_BUTTON_LEFT:
-		_set_pet_shown(not pet.visible)
+		_set_pet_shown(_user_hidden)
 
 
 func _on_menu(id: int) -> void:
 	match id:
 		Menu.TOGGLE_PET:
-			_set_pet_shown(not pet.visible)
+			_set_pet_shown(_user_hidden)
 		Menu.METERS:
 			_toggle_meters()
 		Menu.RENAME:
@@ -243,6 +257,8 @@ func _on_menu(id: int) -> void:
 			settings.save_file()
 			_check(Menu.SOUND, settings.sound_on)
 			print("Sound: ", settings.sound_on)
+		Menu.AUTOSTART:
+			_toggle_autostart()
 		Menu.DEBUG:
 			var area := pet.roam_area()
 			debug_panel.position = area.position + (area.size - debug_panel.size) / 2
@@ -254,18 +270,79 @@ func _on_menu(id: int) -> void:
 			get_tree().quit()
 
 
-## Shows/hides the pet, log and toolbar (tray item, tray left-click; later the hotkey).
-## The pet keeps living while hidden. Ignored while the evolution screen is up.
+## Tray Hide/Show, tray left-click and the hotkey: the user's own hide. The pet
+## keeps living while hidden. Ignored while the evolution screen is up.
 func _set_pet_shown(on: bool) -> void:
+	if growth_flow.is_evolving():
+		return
+	_user_hidden = not on
+	tray_menu.set_item_text(tray_menu.get_item_index(Menu.TOGGLE_PET),
+		"Hide pet" if on else "Show pet")
+	_refresh_shown()
+
+
+## Shows the pet, log and toolbar unless the user hid them or another app is
+## full-screen. Hiding puts anything out on the desktop away and closes the meters;
+## nothing else stops. Left alone while the evolution screen is up (it hides and
+## shows them itself; the next full-screen check catches up afterwards).
+func _refresh_shown() -> void:
+	var on := not _user_hidden and not _fullscreen_hidden
 	if growth_flow.is_evolving() or on == pet.visible:
 		return
+	if not on:
+		meters_panel.visible = false
+		care_flow.put_away_items("put away, pet hidden")
 	home.visible = on
 	toolbar.visible = on
 	pet.visible = on  # shown last so it stacks on top of the log and toolbar
-	if not on:
-		meters_panel.visible = false
-	tray_menu.set_item_text(tray_menu.get_item_index(Menu.TOGGLE_PET),
-		"Hide pet" if on else "Show pet")
+
+
+# ---------------------------------------------------------------- DuizWin (Windows only)
+
+## Hide hotkey (design §9 Round 8 P4). If the text is bad or another app owns the
+## key, a warning is printed and the tray still works.
+func _register_hotkey(keys: String) -> void:
+	if win == null:
+		return
+	var hk := Hotkey.parse(keys)
+	if hk.is_empty():
+		push_warning("Hide hotkey \"%s\" not understood (tuning [hotkey] keys); no hotkey." % keys)
+	elif win.register_hotkey(int(hk["mods"]), int(hk["vk"])):
+		print("Hide hotkey: ", keys)
+	else:
+		push_warning("Hide hotkey %s is taken by another app; use the tray icon to hide the pet." % keys)
+
+
+## Every frame: hotkey presses; every [fullscreen] check_seconds: is another app full-screen?
+func _windows_step(delta: float) -> void:
+	if win.take_hotkey_presses() > 0:
+		_set_pet_shown(_user_hidden)
+	_fullscreen_t -= delta
+	if _fullscreen_t <= 0.0:
+		_fullscreen_t = _fullscreen_every
+		var full: bool = win.other_app_fullscreen()
+		if full != _fullscreen_hidden:
+			_fullscreen_hidden = full
+			print("Another app went full-screen" if full else "Full-screen app gone")
+		_refresh_shown()  # every check, so it also catches up after the evolution screen
+
+
+## Start with Windows only from the exported release exe (design §9 Round 8 P7):
+## a dev run would point Windows at Godot's editor exe.
+func _autostart_allowed() -> bool:
+	return win != null and not OS.has_feature("editor") and not OS.is_debug_build()
+
+
+func _toggle_autostart() -> void:
+	if not _autostart_allowed():
+		return
+	var on := not tray_menu.is_item_checked(tray_menu.get_item_index(Menu.AUTOSTART))
+	var cmd := Settings.run_command(OS.get_executable_path()) if on else ""
+	if win.set_run_value(RUN_NAME, cmd):
+		_check(Menu.AUTOSTART, on)
+		print("Start with Windows: ", on)
+	else:
+		push_warning("Couldn't change Start with Windows (registry).")
 
 
 ## Tray Pet size (design §9 Round 8 P2): the pet and the log change size in

@@ -48,6 +48,13 @@ func scale_or(fallback: int) -> int:
 	return pet_scale if pet_scale > 0 else maxi(1, fallback)
 
 
+## Start with Windows (design §9 Round 8 P7): the HKCU Run value for this exe,
+## the path quoted (it may have spaces) and with Windows backslashes. The setting
+## itself lives in the registry (DuizWin get_run_value / set_run_value), not here.
+static func run_command(exe_path: String) -> String:
+	return "\"%s\"" % exe_path.replace("/", "\\")
+
+
 ## A true/false value from the file; anything else = `fallback`.
 static func _flag(v: Variant, fallback: bool) -> bool:
 	return v if v is bool else fallback
