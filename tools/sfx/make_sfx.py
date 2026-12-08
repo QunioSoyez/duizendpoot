@@ -1,8 +1,11 @@
 r"""Makes Duizendpoot's retro sound effects (design §9 Round 8 P8) as .wav files in audio\.
 
 Standard library only. Run from the repo root:
-    python tools\sfx\make_sfx.py
-Every file is replaceable: drop your own .wav (same name) into audio\ instead.
+    python tools\sfx\make_sfx.py              makes only sounds missing from audio\
+    python tools\sfx\make_sfx.py pop chirp    remakes just these (overwrites them)
+    python tools\sfx\make_sfx.py --all        remakes every sound (overwrites your own files too)
+Every file is replaceable: drop your own .wav (same name) into audio\ instead; a plain
+run never touches a file that's already there.
 Godot needs one --import afterwards to pick up new or changed files.
 Same output every run (fixed noise seed), so re-running doesn't churn git.
 
@@ -208,8 +211,24 @@ SOUNDS = [("munch", munch), ("chirp", chirp), ("bubble", bubble), ("bounce", bou
 
 
 if __name__ == "__main__":
+    import sys
+    args = sys.argv[1:]
+    known = [name for name, _ in SOUNDS]
+    asked = [a for a in args if a != "--all"]
+    bad = [a for a in asked if a not in known]
+    if bad:
+        sys.exit("Unknown sound(s): %s. Names: %s (or --all)." % (", ".join(bad), ", ".join(known)))
     os.makedirs(OUT_DIR, exist_ok=True)
     print("Making sounds in", os.path.normpath(OUT_DIR))
+    made = 0
     for name, make in SOUNDS:
-        save(name, make())
-    print("Done: %d sounds. Run Godot --import once so the app sees them." % len(SOUNDS))
+        exists = os.path.exists(os.path.join(OUT_DIR, name + ".wav"))
+        if "--all" in args or name in asked or (not asked and not exists):
+            save(name, make())
+            made += 1
+        elif not asked:
+            print("  %-8s kept (already there; name it or use --all to remake)" % name)
+    if made:
+        print("Done: %d sound(s) made. Run Godot --import once so the app sees them." % made)
+    else:
+        print("Nothing to make: every sound is already there.")
