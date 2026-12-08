@@ -99,6 +99,7 @@ var _emote_every := 10.0
 var _emote_seconds := 2.5
 var _emote_t := 3.0  # first check a few seconds after start
 var _emote_next := 0
+var need_lift := 0.0  # need bubbles go this much higher (screen px) while the evolve icon is up
 
 
 func _ready() -> void:
@@ -516,14 +517,18 @@ func _awake(why: String) -> void:
 	print("Sleep: %s (Energy %.0f)" % [why, _energy()])
 
 
-func _go_to_bed(why: String) -> void:
-	# Anything out on the desktop gets put away first.
+## Puts back anything out on the desktop (food, ball, sponge).
+func put_away_items(why: String) -> void:
 	if _food != null:
-		_end_feed("put away for bedtime")
+		_end_feed(why)
 	if _ball != null:
-		_end_play("put away for bedtime")
+		_end_play(why)
 	if _sponge != null:
-		_end_clean("put away for bedtime")
+		_end_clean(why)
+
+
+func _go_to_bed(why: String) -> void:
+	put_away_items("put away for bedtime")  # anything out on the desktop goes back first
 	_sleep = Sleep.GO
 	_wake_on_arrival = false
 	toolbar.set_active("sleep", true)
@@ -794,7 +799,7 @@ func _show_need() -> void:
 		return
 	var need := low[_emote_next % low.size()]
 	_emote_next += 1
-	var above := func() -> Vector2: return pet.head_position() + Vector2(0, -36)
+	var above := func() -> Vector2: return pet.head_position() + Vector2(0, -36 - need_lift)
 	var at: Vector2 = above.call()
 	if need == "energy":
 		_fx(ZZZ_TEX, at, 16.0, 1.6, 6.0)  # tired: a little yawn of Zzz's

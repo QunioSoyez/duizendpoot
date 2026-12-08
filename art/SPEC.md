@@ -162,7 +162,7 @@ All points are in art pixels, measured from the **top-left of a frame**, with th
 | Sponge | `items/sponge.png` | 32×32 | 1 |
 | Ball | `items/ball.png` | 32×32 | 1 |
 | Leaf | `items/leaf.png` | 32×32 | 1 |
-| Emote bubbles | `emotes/food.png` (same apple as the food item), `stink.png`, `question.png`, `heart_broken.png`, `heart.png` | 32×32 | 1 each |
+| Emote bubbles | `emotes/food.png` (same apple as the food item), `stink.png`, `question.png`, `heart_broken.png`, `heart.png`, `evolve.png` (bobs over the head while evolve-ready, design §5.5; placeholder until Michael draws it) | 32×32 | 1 each |
 | Toolbar icons | `ui/icon_food.png`, `icon_sponge.png`, `icon_ball.png`, `icon_sleep.png` | 32×32 | 1 each |
 | Particles | `fx/sparkle.png`, `bubble.png`, `zzz.png`, `pop.png` | 32×32 | 1 (more frames allowed: one row of square frames; the code counts them) |
 

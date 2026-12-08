@@ -5,9 +5,12 @@ extends Node
 ## "*Name* is fully grown!". The segment that makes it evolve-ready gets no grow event
 ## (the evolve icon, step 4, is its event). Evolving and losing segments play their own
 ## events (later steps). Inside the log: the pop comes out of the hole, banner over the log.
+## Evolve-ready (step 4): an evolve icon bobs over the head (hidden while it's in the log)
+## and the need bubbles go higher; a quick click on the pet starts the evolution.
 
 const POP_TEX := preload("res://art/fx/pop.png")
 const SPARKLE_TEX := preload("res://art/fx/sparkle.png")
+const EVOLVE_TEX := preload("res://art/emotes/evolve.png")
 
 var state: GameState    # all set by main before add_child
 var pet: Pet
@@ -22,17 +25,71 @@ var _form := 0
 var _segs := 0
 var _full := false
 var _banner: BannerWindow
+var _icon: FxWindow
+var _icon_dy := 40.0
+var _icon_bob := 3.0
+var _icon_bob_speed := 3.0
+var _need_lift := 36.0
+var _t := 0.0
 
 
 func _ready() -> void:
 	_banner_seconds = float(tuning.get_value("grow", "banner_seconds", _banner_seconds))
 	_full_seconds = float(tuning.get_value("grow", "full_seconds", _full_seconds))
 	_banner_dy = float(tuning.get_value("grow", "banner_dy", _banner_dy))
+	_icon_dy = float(tuning.get_value("grow", "icon_dy", _icon_dy))
+	_icon_bob = float(tuning.get_value("grow", "icon_bob", _icon_bob))
+	_icon_bob_speed = float(tuning.get_value("grow", "icon_bob_speed", _icon_bob_speed))
+	_need_lift = float(tuning.get_value("grow", "need_lift", _need_lift))
 	_remember()
 	# Connected after main's set_body, so the body is already longer when this runs.
 	state.xp_changed.connect(_on_xp_changed)
 	# Ready / evolved / lost-ready: no grow event; just note the new body.
-	state.evolve_ready_changed.connect(func(_on: bool) -> void: _remember())
+	state.evolve_ready_changed.connect(_on_evolve_ready_changed)
+	_set_icon.call_deferred(state.evolve_ready)  # ready from the save: icon once the pet is up
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	if is_instance_valid(_icon):
+		_icon.visible = pet.visible and not pet.in_home()
+
+
+func _on_evolve_ready_changed(on: bool) -> void:
+	_remember()
+	_set_icon(on)
+
+
+## Quick click on the pet while evolve-ready (design §5.5): anything out on the
+## desktop is put away first, then it evolves. (Step 5 puts the evolution screen
+## here; until then it evolves at once.)
+func start_evolution() -> void:
+	if not state.evolve_ready:
+		return
+	care_flow.put_away_items("put away for evolving")
+	print("Evolution started")
+	state.evolve()
+
+
+func _set_icon(on: bool) -> void:
+	care_flow.need_lift = _need_lift if on else 0.0
+	if on and not is_instance_valid(_icon):
+		_icon = FxWindow.new()
+		_icon.texture = EVOLVE_TEX
+		_icon.scale_px = care_flow.item_scale
+		_icon.life = INF          # stays until it evolves (or loses the ready segment)
+		_icon.rise = 0.0
+		_icon.follow = _icon_point
+		_icon.visible = pet.visible and not pet.in_home()
+		add_child(_icon)
+	elif not on and is_instance_valid(_icon):
+		_icon.queue_free()
+		_icon = null
+
+
+## Icon centre: over the head, bobbing gently.
+func _icon_point() -> Vector2:
+	return pet.head_position() + Vector2(0, -_icon_dy + sin(_t * _icon_bob_speed) * _icon_bob)
 
 
 func _remember() -> void:

@@ -115,10 +115,16 @@ func _place_home() -> void:
 	toolbar.place(home.screen_rect())
 
 
-## Quick click on the pet: wakes it if asleep, otherwise opens/closes the meters.
+## Quick click on the pet: wakes it if asleep; evolve-ready = starts the evolution
+## (design §5.5); otherwise opens/closes the meters.
 func _on_pet_clicked() -> void:
-	if not care_flow.try_wake():
-		_toggle_meters()
+	if care_flow.try_wake():
+		return
+	if state.evolve_ready and not pet.in_home():
+		meters_panel.visible = false
+		growth_flow.start_evolution()
+		return
+	_toggle_meters()
 
 
 func _toggle_meters() -> void:
