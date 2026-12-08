@@ -12,6 +12,8 @@ extends Node
 ## or evolving. No click needed.
 ## Evolve-ready (step 4): an evolve icon bobs over the head (hidden while it's in the log)
 ## and the need bubbles go higher; a quick click on the pet starts the evolution.
+## Sounds (Phase 7, main\sound.gd): pop when a segment grows, the jingle when fully
+## grown, the sad note with the broken heart on return; the evolution screen plays its own.
 
 const POP_TEX := preload("res://art/fx/pop.png")
 const SPARKLE_TEX := preload("res://art/fx/sparkle.png")
@@ -25,6 +27,7 @@ var home: Home
 var care_flow: CareFlow
 var toolbar: CareToolbar
 var tuning: ConfigFile
+var sound: Sound  # set by main (null = no sounds)
 
 var _banner_seconds := 2.5
 var _full_seconds := 4.0
@@ -124,6 +127,7 @@ func _play(for_real: bool) -> void:
 	var last := state.xp_math.last_form()
 	_screen = EvolutionScreen.new()
 	_screen.tuning = tuning
+	_screen.sound = sound
 	_screen.pet_name = state.pet_name
 	_screen.old_form = f
 	_screen.old_segments = state.xp_math.segments_per_form[f] if not for_real else state.segments()
@@ -182,6 +186,7 @@ func _sad(info: Dictionary, delay: float) -> void:
 	pet.set_body(f, s)
 	care_flow.fx(HEART_BROKEN_TEX, pet.over_head(36), 6.0, 2.0, 0.0,
 		func() -> Vector2: return pet.over_head(36), 0.8)
+	_sfx("sad")
 	await get_tree().create_timer(0.6).timeout
 	var guard := 0
 	while (f != to_f or s != to_s) and guard < 100:
@@ -261,6 +266,7 @@ func _on_xp_changed(_xp: int) -> void:
 func _grew(segs: int, of: int) -> void:
 	var at := home.door_position() if pet.in_home() else pet.tail_position()
 	care_flow.fx(POP_TEX, at, 6.0, 0.5, 0.0, Callable(), 0.4)
+	_sfx("pop")
 	for i in 3:
 		care_flow.fx(SPARKLE_TEX, at + Vector2(randf_range(-14, 14), randf_range(-10, 4)),
 			24.0, 0.9, randf_range(-12, 12))
@@ -278,6 +284,13 @@ func _fully_grown() -> void:
 			care_flow.fx(SPARKLE_TEX, p + Vector2(randf_range(-6, 6), randf_range(-16, 8)),
 				28.0, 1.4, randf_range(-10, 10))
 	_show_banner("%s is fully grown!" % state.pet_name, "", _full_seconds)
+	_sfx("jingle")
+
+
+## Starts a sound effect (main\sound.gd decides if it's heard); never waits.
+func _sfx(sound_name: String) -> void:
+	if sound != null:
+		sound.play(sound_name)
 
 
 func _show_banner(text: String, extra: String, seconds: float) -> void:

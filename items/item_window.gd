@@ -11,7 +11,9 @@ extends Window
 
 signal dropped(center: Vector2)  # screen px
 signal grabbed                   # picked up again after being dropped
+signal bounced                   # thrown: hit a screen edge or landed from a hop (sound)
 
+const BOUNCE_SOUND_SPEED := 80.0  # px/s: softer hits than this make no bounce sound
 const SAMPLE_SECONDS := 0.1  # throw speed = mouse movement over this last bit of the drag
 
 var texture: Texture2D  # set before add_child
@@ -171,9 +173,13 @@ func _roll(delta: float) -> void:
 		var hi := area.end - _half()
 		if p.x < lo.x or p.x > hi.x:
 			p.x = clampf(p.x, lo.x, hi.x)
+			if absf(vel.x) >= BOUNCE_SOUND_SPEED:
+				bounced.emit()
 			vel.x = -vel.x * wall_bounce
 		if p.y < lo.y or p.y > hi.y:
 			p.y = clampf(p.y, lo.y, hi.y)
+			if absf(vel.y) >= BOUNCE_SOUND_SPEED:
+				bounced.emit()
 			vel.y = -vel.y * wall_bounce
 	vel *= exp(-air_drag * delta)
 	if _z <= 0.0 and _vz == 0.0:
@@ -183,6 +189,8 @@ func _roll(delta: float) -> void:
 		_z += _vz * delta
 		if _z <= 0.0:
 			_z = 0.0
+			if -_vz >= BOUNCE_SOUND_SPEED:
+				bounced.emit()
 			_vz = -_vz * 0.5  # smaller hop each bounce
 			if _vz < 60.0:
 				_vz = 0.0

@@ -24,6 +24,7 @@ var home: Home
 var toolbar: CareToolbar
 var care_flow: CareFlow
 var growth_flow: GrowthFlow
+var sound: Sound
 var rename_window: RenameWindow
 var _placed_area := Rect2i()  # work area the home was last placed in
 var meters_panel: MetersPanel
@@ -97,7 +98,12 @@ func _ready() -> void:
 	pet.chase_on = settings.chase_on  # (the tray switch is remembered; tuning [chase] is only the first default)
 	state.xp_changed.connect(func(_xp: int) -> void: pet.set_body(state.form(), state.segments()))
 	_place_home()
+	sound = Sound.new()
+	sound.tuning = tuning
+	sound.on = settings.sound_on
+	add_child(sound)
 	care_flow = CareFlow.new()
+	care_flow.sound = sound
 	care_flow.state = state
 	care_flow.pet = pet
 	care_flow.toolbar = toolbar
@@ -113,6 +119,7 @@ func _ready() -> void:
 	growth_flow.care_flow = care_flow
 	growth_flow.toolbar = toolbar
 	growth_flow.tuning = tuning
+	growth_flow.sound = sound
 	add_child(growth_flow)
 	pet.entered_home.connect(_on_pet_entered_home)
 
@@ -257,6 +264,9 @@ func _on_menu(id: int) -> void:
 			settings.sound_on = not settings.sound_on
 			settings.save_file()
 			_check(Menu.SOUND, settings.sound_on)
+			sound.on = settings.sound_on
+			if sound.on:
+				sound.play_now("chirp")  # so you hear it's on
 			print("Sound: ", settings.sound_on)
 		Menu.AUTOSTART:
 			_toggle_autostart()
@@ -288,6 +298,7 @@ func _set_pet_shown(on: bool) -> void:
 ## shows them itself; the next full-screen check catches up afterwards).
 func _refresh_shown() -> void:
 	var on := not _user_hidden and not _fullscreen_hidden
+	sound.hidden = not on  # silent while hidden (also during an evolution)
 	if growth_flow.is_evolving() or on == pet.visible:
 		return
 	if not on:

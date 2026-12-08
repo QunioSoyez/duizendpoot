@@ -29,6 +29,8 @@ extends Node
 ## sulking in there = the hide becomes a sulk. Log click while sulking = broken heart.
 ## Needs: while awake, a meter at or below [emotes] low shows its emote bubble
 ## over the head now and then (low Energy shows a little Zzz instead).
+## Sounds (Phase 7, main\sound.gd): munch per bite, bubbles while scrubbing, ball
+## bounces, a chirp for rub hearts / meal eaten / clean / ball brought back.
 
 const FOOD_TEX := preload("res://art/items/food.png")
 const SPONGE_TEX := preload("res://art/items/sponge.png")
@@ -59,11 +61,14 @@ var toolbar: CareToolbar
 var home: Home
 var tuning: ConfigFile
 var item_scale := 1  # size of items and effects on screen (tuning [pet] item_scale)
+var sound: Sound     # set by main (null in a bare CareFlow: no sounds)
 
 var _eat_seconds := 2.5
 var _food: ItemWindow
 var _feed := Feed.NONE
 var _eat_t := 0.0
+var _munch_bites := 3  # munch sounds per meal (tuning [sound] munch_bites)
+var _bites := 0        # munches played for this food
 var _scrub_px := 600.0
 var _bubble_every := 40.0
 var _sponge: ItemWindow
@@ -105,6 +110,7 @@ var need_lift := 0.0  # need bubbles go this much higher (screen px) while the e
 
 func _ready() -> void:
 	_eat_seconds = float(tuning.get_value("care", "eat_seconds", _eat_seconds))
+	_munch_bites = maxi(0, int(tuning.get_value("sound", "munch_bites", _munch_bites)))
 	_scrub_px = float(tuning.get_value("care", "scrub_px", _scrub_px))
 	_bubble_every = float(tuning.get_value("care", "bubble_every", _bubble_every))
 	_fetch_speed = float(tuning.get_value("play", "fetch_speed", _fetch_speed))
@@ -137,9 +143,13 @@ func _process(delta: float) -> void:
 	if _feed == Feed.EAT:
 		_eat_t += delta
 		_food.set_eaten(clampf(_eat_t / _eat_seconds, 0.0, 1.0))
+		if _bites < _munch_bites and _eat_t >= _eat_seconds * _bites / _munch_bites:
+			_bites += 1
+			_sfx("munch")
 		if _eat_t >= _eat_seconds:
 			pet.set_busy(false, "eat")
 			pet.play_head("happy")
+			_sfx("chirp")
 			state.do_care("feed")
 			_end_feed("eaten")
 	if _sponge != null and _sponge.dragging:
@@ -239,6 +249,7 @@ func _start_feed() -> void:
 	toolbar.set_busy("ball", true)
 	_feed = Feed.DRAG
 	_eat_t = 0.0  # each new food starts whole (a meal interrupted by a drag keeps its progress)
+	_bites = 0
 	_food.begin_drag()
 
 
@@ -316,6 +327,7 @@ func _on_pet_rubbed() -> void:
 		return
 	pet.play_head("happy")
 	_hearts()
+	_sfx("chirp")
 
 
 # ---------------------------------------------------------------- clean
@@ -353,11 +365,13 @@ func _scrub_step() -> void:
 	_bubble_acc += moved
 	if _bubble_acc >= _bubble_every:
 		_bubble_acc = 0.0
+		_sfx("bubble")
 		_fx(BUBBLE_TEX, c + Vector2(randf_range(-10, 10), randf_range(-6, 6)), 30.0, 0.9,
 			randf_range(-8, 8))
 	if _scrub >= _scrub_px:
 		state.do_care("clean")
 		pet.play_head("happy")
+		_sfx("chirp")
 		for i in 5:
 			_fx(BUBBLE_TEX, c + Vector2(randf_range(-20, 20), randf_range(-8, 8)), 40.0, 1.1,
 				randf_range(-12, 12))
@@ -384,6 +398,7 @@ func _start_play() -> void:
 	_ball = _make_item(BALL_TEX, true)
 	_ball.dropped.connect(_on_ball_dropped)
 	_ball.grabbed.connect(_on_ball_grabbed)
+	_ball.bounced.connect(_sfx.bind("bounce"))
 	toolbar.set_busy("ball", true)
 	toolbar.set_busy("food", true)
 	_play = Play.DRAG
@@ -418,6 +433,7 @@ func _ball_home() -> void:
 	if state.do_care("play"):
 		pet.play_head("happy")
 		_hearts()
+		_sfx("chirp")
 	_end_play("fetched!")
 
 
@@ -811,6 +827,12 @@ func _show_need() -> void:
 
 
 # ---------------------------------------------------------------- effects
+
+## Starts a sound effect (main\sound.gd decides if it's heard); never waits.
+func _sfx(sound_name: String) -> void:
+	if sound != null:
+		sound.play(sound_name)
+
 
 ## A few hearts float up from the pet's head.
 func _hearts() -> void:

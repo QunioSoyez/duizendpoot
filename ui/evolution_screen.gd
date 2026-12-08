@@ -9,6 +9,7 @@ extends Window
 ## and freed after (created last, so it stacks on top of everything; no always_on_top
 ## toggling). Emits `revealed` at the reveal (the caller saves the change there) and
 ## `finished` once it has faded out. Timings in tuning.cfg [evolve].
+## Sounds (Phase 7, main\sound.gd): whoosh at the flash, jingle at the reveal.
 
 signal revealed
 signal finished
@@ -19,6 +20,7 @@ const SPARKLE_TEX := preload("res://art/fx/sparkle.png")
 enum Phase { INTRO, SMOKE, FLASH, REVEAL, WAIT, FADE_OUT }
 
 var tuning: ConfigFile  # all set before add_child
+var sound: Sound        # null = no sounds
 var pet_name := "Duizendpoot"
 var old_form := 0
 var old_segments := 10
@@ -181,6 +183,8 @@ func _process(delta: float) -> void:
 			if _t >= _flash_at:
 				_phase = Phase.FLASH
 				_blow_smoke()
+				if sound != null:
+					sound.play("whoosh")
 		Phase.FLASH:
 			var f := (_t - _flash_at) / maxf(0.01, _reveal_at - _flash_at)
 			_flash.modulate.a = 1.0 - absf(f * 2.0 - 1.0)  # up to full white, then back
@@ -280,6 +284,8 @@ func _reveal() -> void:
 		_front.add_child(s)
 		_sparkles.append({"sprite": s, "age": -randf_range(0.0, 0.8), "life": 1.2})
 	print("Evolution: revealed form %d" % new_form)
+	if sound != null:
+		sound.play("jingle")
 	revealed.emit()
 
 
