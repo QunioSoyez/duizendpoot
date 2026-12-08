@@ -165,6 +165,7 @@ All points are in art pixels, measured from the **top-left of a frame**, with th
 | Emote bubbles | `emotes/food.png` (same apple as the food item), `stink.png`, `question.png`, `heart_broken.png`, `heart.png`, `evolve.png` (bobs over the head while evolve-ready, design §5.5; placeholder until Michael draws it) | 32×32 | 1 each |
 | Toolbar icons | `ui/icon_food.png`, `icon_sponge.png`, `icon_ball.png`, `icon_sleep.png` | 32×32 | 1 each |
 | Particles | `fx/sparkle.png`, `bubble.png`, `zzz.png`, `pop.png` | 32×32 | 1 (more frames allowed: one row of square frames; the code counts them) |
+| Evolution smoke | `fx/smoke.png` (evolution screen, design §5.5; shown at 3×, `[evolve] smoke_scale`; placeholder until Michael draws it) | 32×32 | 4 (a puff growing; any count, one row of square frames) |
 
 *(Changed Dec 7: Michael drew the items, emotes, icons and particles at **32×32**. They show at **1×** (32 px on screen; tuning `[pet] item_scale`), while the pet stays at 2×. The extra detail was worth the mixed pixel size.)*
 | Tray/app icon | from `Duizendpoot-logo` / `favicon.ico` | 16, 32, 48, 256 | — |

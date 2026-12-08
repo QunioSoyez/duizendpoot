@@ -99,6 +99,7 @@ var _emote_every := 10.0
 var _emote_seconds := 2.5
 var _emote_t := 3.0  # first check a few seconds after start
 var _emote_next := 0
+var hold := false     # evolution screen up: no care, sleep, mood, hiding or need bubbles
 var need_lift := 0.0  # need bubbles go this much higher (screen px) while the evolve icon is up
 
 
@@ -131,6 +132,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if hold:
+		return
 	if _feed == Feed.EAT:
 		_eat_t += delta
 		_food.set_eaten(clampf(_eat_t / _eat_seconds, 0.0, 1.0))

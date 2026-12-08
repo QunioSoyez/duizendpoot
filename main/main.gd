@@ -75,6 +75,7 @@ func _ready() -> void:
 	growth_flow.pet = pet
 	growth_flow.home = home
 	growth_flow.care_flow = care_flow
+	growth_flow.toolbar = toolbar
 	growth_flow.tuning = tuning
 	add_child(growth_flow)
 	pet.entered_home.connect(_on_pet_entered_home)
@@ -93,6 +94,7 @@ func _ready() -> void:
 	if OS.is_debug_build():
 		debug_panel = DebugPanel.new()
 		debug_panel.state = state
+		debug_panel.play_evolution.connect(func() -> void: growth_flow.play_evolution())
 		debug_panel.visible = false
 		add_child(debug_panel)
 
@@ -115,9 +117,11 @@ func _place_home() -> void:
 	toolbar.place(home.screen_rect())
 
 
-## Quick click on the pet: wakes it if asleep; evolve-ready = starts the evolution
+## Quick click on the pet: (ignored while the evolution screen is up) wakes it if asleep; evolve-ready = starts the evolution
 ## (design §5.5); otherwise opens/closes the meters.
 func _on_pet_clicked() -> void:
+	if growth_flow.is_evolving():
+		return
 	if care_flow.try_wake():
 		return
 	if state.evolve_ready and not pet.in_home():
@@ -163,6 +167,8 @@ func _make_tray() -> void:
 func _on_menu(id: int) -> void:
 	match id:
 		Menu.TOGGLE_PET:
+			if growth_flow.is_evolving():
+				return
 			var on := not pet.visible
 			home.visible = on
 			toolbar.visible = on

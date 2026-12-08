@@ -8,6 +8,7 @@ extends Node2D
 ## "Pieces" are numbered from the front: 0 = head, 1..N = segments, N+1 = tail.
 
 const PALETTE_SHADER := preload("res://pet/palette_swap.gdshader")
+const WHITE_SHADER := preload("res://pet/white_tint.gdshader")
 
 var form := 0
 var seg_count := 0
@@ -30,6 +31,8 @@ var _walk_frames := 1
 var _base_pos: Array[Vector2] = []  # flat (unposed) top-left of every piece
 var _sizes: Array[Vector2] = []     # frame size of every piece
 var _attach_x: Array[float] = []    # x of each piece's attach point (head = its centre)
+var _mats: Array[ShaderMaterial] = []  # the two segment palette materials
+var _white_mat: ShaderMaterial         # head + tail, only once set_white() is used
 
 
 ## (Re)builds the pet for a form with seg_total segments (base + grown).
@@ -61,6 +64,8 @@ func build(form_index: int, seg_total: int) -> void:
 	var sets: Array = j["band_palettes"]["sets"]
 	var mats: Array[ShaderMaterial] = [_palette_material(key, sets[0]),
 		_palette_material(key, sets[1 % sets.size()])]
+	_mats = mats
+	_white_mat = null
 
 	# Flat layout (same math as spike/art_test.gd).
 	_base_pos.clear()
@@ -174,6 +179,18 @@ func play_head(anim: String) -> bool:
 		return false
 	head.play("head_" + anim)
 	return true
+
+
+## 0 = normal colours, 1 = white silhouette (evolution screen, design §5.5).
+func set_white(amount: float) -> void:
+	if _white_mat == null:
+		_white_mat = ShaderMaterial.new()
+		_white_mat.shader = WHITE_SHADER
+		head.material = _white_mat
+		tail.material = _white_mat
+	_white_mat.set_shader_parameter("white", amount)
+	for m in _mats:
+		m.set_shader_parameter("white", amount)
 
 
 ## Sets the head's resting animation ("idle", or "sleep" while asleep) and shows it.

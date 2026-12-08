@@ -234,3 +234,17 @@ func test_form_0_base_cant_go_lower() -> void:
 	assert_eq(gs.xp, 60)
 	assert_eq(gs.pending_neglect, {}, "nothing lost, no sad event")
 	gs.free()
+
+
+func test_debug_make_evolve_ready() -> void:
+	var gs := _state(1300)
+	gs.make_evolve_ready()
+	assert_eq(gs.xp, 2500)
+	assert_true(gs.evolve_ready)
+	assert_eq(gs.form(), 1)
+	assert_eq(gs.segments(), 10)
+	gs.set_xp(2600)
+	gs.make_evolve_ready()           # last form: nothing to evolve into
+	assert_false(gs.evolve_ready)
+	assert_eq(gs.xp, 2600)
+	gs.free()

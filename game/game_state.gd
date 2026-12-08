@@ -190,6 +190,15 @@ func evolve() -> void:
 	save_now()
 
 
+## Debug "Evolve ready": XP to the next evolve point, ready (nothing in the last form).
+func make_evolve_ready() -> void:
+	if evolve_ready:
+		return
+	var e := xp_math.next_evolve_point(xp)
+	if e >= 0:
+		_apply_xp(e, true)
+
+
 ## Debug + segment: like earning that segment (the 10th makes it evolve-ready);
 ## while ready it evolves.
 func plus_segment() -> void:

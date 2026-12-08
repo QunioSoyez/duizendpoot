@@ -16,6 +16,7 @@ var state: GameState    # all set by main before add_child
 var pet: Pet
 var home: Home
 var care_flow: CareFlow
+var toolbar: CareToolbar
 var tuning: ConfigFile
 
 var _banner_seconds := 2.5
@@ -31,6 +32,7 @@ var _icon_bob := 3.0
 var _icon_bob_speed := 3.0
 var _need_lift := 36.0
 var _t := 0.0
+var _screen: EvolutionScreen
 
 
 func _ready() -> void:
@@ -61,14 +63,55 @@ func _on_evolve_ready_changed(on: bool) -> void:
 
 
 ## Quick click on the pet while evolve-ready (design §5.5): anything out on the
-## desktop is put away first, then it evolves. (Step 5 puts the evolution screen
-## here; until then it evolves at once.)
+## desktop is put away, then the evolution screen plays; the change is saved at
+## its reveal (quitting before that leaves it ready).
 func start_evolution() -> void:
-	if not state.evolve_ready:
+	if state.evolve_ready:
+		_play(true)
+
+
+## Debug "Play evolution": plays the screen without changing anything (the current
+## form at full length -> the next form; the last form plays itself).
+func play_evolution() -> void:
+	_play(false)
+
+
+func is_evolving() -> bool:
+	return is_instance_valid(_screen)
+
+
+func _play(for_real: bool) -> void:
+	if is_evolving():
 		return
 	care_flow.put_away_items("put away for evolving")
-	print("Evolution started")
-	state.evolve()
+	care_flow.hold = true
+	pet.set_busy(true, "evolve")
+	var f := state.form()
+	var last := state.xp_math.last_form()
+	_screen = EvolutionScreen.new()
+	_screen.tuning = tuning
+	_screen.pet_name = state.pet_name
+	_screen.old_form = f
+	_screen.old_segments = state.xp_math.segments_per_form[f] if not for_real else state.segments()
+	_screen.new_form = mini(f + 1, last)
+	if for_real:
+		_screen.revealed.connect(state.evolve)
+	_screen.finished.connect(_on_evolution_finished)
+	# The pet, log and toolbar hide behind the screen (made last, so it's on top).
+	pet.visible = false
+	home.visible = false
+	toolbar.visible = false
+	add_child(_screen)
+
+
+## Back on the desktop: the pet in its new base body, head where it was.
+func _on_evolution_finished() -> void:
+	_screen = null
+	home.visible = true
+	toolbar.visible = true
+	pet.visible = true  # shown last so it stacks on top of the log and toolbar
+	pet.set_busy(false, "evolve")
+	care_flow.hold = false
 
 
 func _set_icon(on: bool) -> void:

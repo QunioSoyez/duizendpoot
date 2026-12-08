@@ -6,6 +6,8 @@ extends Window
 
 const SPEEDS := [1.0, 10.0, 100.0]
 
+signal play_evolution  # "Play evolution": main hands it to GrowthFlow
+
 var state: GameState  # set by main before add_child
 
 var _sliders := {}  # meter name -> HSlider
@@ -131,6 +133,9 @@ func _build() -> void:
 	for f in state.xp_math.form_count():
 		_button(form_row, "Form %d" % f, func() -> void: state.set_xp(state.xp_math.xp_for(f, 0)))
 	_button(form_row, "Full", func() -> void: state.set_xp(state.xp_math.max_xp))
+	var evo_row := _row(box, "Evolve")
+	_button(evo_row, "Evolve ready", func() -> void: state.make_evolve_ready())
+	_button(evo_row, "Play evolution", func() -> void: play_evolution.emit())
 
 	# Care actions without the toolbar (cooldowns and the daily XP cap still apply)
 	box.add_child(HSeparator.new())

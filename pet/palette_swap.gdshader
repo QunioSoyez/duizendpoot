@@ -10,6 +10,8 @@ uniform vec3 key2;
 uniform vec3 set0;
 uniform vec3 set1;
 uniform vec3 set2;
+// 0 = normal colours, 1 = a white silhouette (evolution screen, design §5.5).
+uniform float white = 0.0;
 
 void fragment() {
 	vec4 c = texture(TEXTURE, UV);
@@ -20,5 +22,6 @@ void fragment() {
 	} else if (distance(c.rgb, key2) < 0.01) {
 		c.rgb = set2;
 	}
+	c.rgb = mix(c.rgb, vec3(1.0), white);
 	COLOR = c;
 }
