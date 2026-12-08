@@ -152,6 +152,9 @@ func _build() -> void:
 	_button(away_row, "+1 h", func() -> void: state.catch_up(3600.0))
 	_button(away_row, "+8 h", func() -> void: state.catch_up(8 * 3600.0))
 	_button(away_row, "+24 h", func() -> void: state.catch_up(24 * 3600.0))
+	# Past the 3 free days (one absence each): +4 d = 1 segment lost, +7 d = 4.
+	_button(away_row, "+4 d", func() -> void: state.catch_up(4 * 24 * 3600.0))
+	_button(away_row, "+7 d", func() -> void: state.catch_up(7 * 24 * 3600.0))
 	var save_row := _row(box, "Save")
 	_button(save_row, "Save now", func() -> void:
 		state.save_now()

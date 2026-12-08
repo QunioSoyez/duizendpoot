@@ -5,12 +5,19 @@ extends Node
 ## "*Name* is fully grown!". The segment that makes it evolve-ready gets no grow event
 ## (the evolve icon, step 4, is its event). Evolving and losing segments play their own
 ## events (later steps). Inside the log: the pop comes out of the hole, banner over the log.
+## Neglect (step 6, design §5.4): after a long time away the pet shows up at its old
+## length, then (a few seconds after start) a broken heart, the body shrinks a segment
+## at a time with a sad puff at the tail, a de-evolve flickers white between the forms,
+## and a "*Name* missed you… 6/10" banner. Waits while it's in the log, hidden, held
+## or evolving. No click needed.
 ## Evolve-ready (step 4): an evolve icon bobs over the head (hidden while it's in the log)
 ## and the need bubbles go higher; a quick click on the pet starts the evolution.
 
 const POP_TEX := preload("res://art/fx/pop.png")
 const SPARKLE_TEX := preload("res://art/fx/sparkle.png")
 const EVOLVE_TEX := preload("res://art/emotes/evolve.png")
+const SMOKE_TEX := preload("res://art/fx/smoke.png")
+const HEART_BROKEN_TEX := preload("res://art/emotes/heart_broken.png")
 
 var state: GameState    # all set by main before add_child
 var pet: Pet
@@ -33,6 +40,13 @@ var _icon_bob_speed := 3.0
 var _need_lift := 36.0
 var _t := 0.0
 var _screen: EvolutionScreen
+var _sad_delay := 3.0
+var _sad_step := 0.35
+var _sad_swaps := 10
+var _sad_flick_start := 0.25
+var _sad_flick_end := 0.06
+var _sad_banner := 3.5
+var _sad_busy := false
 
 
 func _ready() -> void:
@@ -43,12 +57,32 @@ func _ready() -> void:
 	_icon_bob = float(tuning.get_value("grow", "icon_bob", _icon_bob))
 	_icon_bob_speed = float(tuning.get_value("grow", "icon_bob_speed", _icon_bob_speed))
 	_need_lift = float(tuning.get_value("grow", "need_lift", _need_lift))
+	_sad_delay = float(tuning.get_value("neglect", "event_delay", _sad_delay))
+	_sad_step = float(tuning.get_value("neglect", "shrink_step", _sad_step))
+	_sad_swaps = int(tuning.get_value("neglect", "flicker_swaps", _sad_swaps))
+	_sad_flick_start = float(tuning.get_value("neglect", "flicker_start", _sad_flick_start))
+	_sad_flick_end = float(tuning.get_value("neglect", "flicker_end", _sad_flick_end))
+	_sad_banner = float(tuning.get_value("neglect", "banner_seconds", _sad_banner))
 	_remember()
 	# Connected after main's set_body, so the body is already longer when this runs.
 	state.xp_changed.connect(_on_xp_changed)
 	# Ready / evolved / lost-ready: no grow event; just note the new body.
 	state.evolve_ready_changed.connect(_on_evolve_ready_changed)
 	_set_icon.call_deferred(state.evolve_ready)  # ready from the save: icon once the pet is up
+	# Lost segments while away: main started the pet at its old length; play it a few s in.
+	if not state.pending_neglect.is_empty():
+		# Hold the care brain until it has played, or low meters after days away would
+		# send it into the log to sulk first (it never starts in the log).
+		care_flow.hold = true
+		_sad(state.pending_neglect, _sad_delay)
+	# A long gap while running (PC asleep): the body already shrank. If it can play now,
+	# show the old length again (same frame, no jump) and play it shortly after; otherwise
+	# (in the log, held) it keeps the real body until it can play.
+	state.neglected.connect(func(info: Dictionary) -> void:
+		if _sad_can_play() and not _sad_busy:
+			pet.set_body(int(info["from_form"]), int(info["from_segments"]))
+			care_flow.hold = true  # no sulk trip in the second before it plays
+		_sad(info, 1.0))
 
 
 func _process(delta: float) -> void:
@@ -128,6 +162,75 @@ func _set_icon(on: bool) -> void:
 	elif not on and is_instance_valid(_icon):
 		_icon.queue_free()
 		_icon = null
+
+
+# ---------------------------------------------------------------- neglect (sad event)
+
+func _sad(info: Dictionary, delay: float) -> void:
+	if _sad_busy:
+		return  # one at a time; the running one ends on the real body anyway
+	_sad_busy = true
+	await get_tree().create_timer(delay).timeout
+	while not _sad_can_play():
+		await get_tree().create_timer(0.5).timeout
+	pet.set_busy(true, "sad")
+	care_flow.hold = true  # no sulk trip, bedtime or need bubbles in the middle of it
+	var f := int(info["from_form"])
+	var s := int(info["from_segments"])
+	var to_f := int(info["to_form"])
+	var to_s := int(info["to_segments"])
+	pet.set_body(f, s)
+	care_flow.fx(HEART_BROKEN_TEX, pet.head_position() + Vector2(0, -36), 6.0, 2.0, 0.0,
+		func() -> Vector2: return pet.head_position() + Vector2(0, -36), 0.8)
+	await get_tree().create_timer(0.6).timeout
+	var guard := 0
+	while (f != to_f or s != to_s) and guard < 100:
+		guard += 1
+		if s > 0:
+			s -= 1
+			pet.set_body(f, s)
+			care_flow.fx(SMOKE_TEX, pet.tail_position(), 10.0, 0.7, 0.0, Callable(), 0.5)
+			await get_tree().create_timer(_sad_step).timeout
+		elif f > 0:
+			var nf := f - 1
+			var ns := state.xp_math.segments_per_form[nf] - 1
+			await _sad_flicker(f, s, nf, ns)
+			f = nf
+			s = ns
+		else:
+			break
+	pet.set_body(state.form(), state.segments())  # the real body, whatever happened meanwhile
+	pet.rig.set_white(0.0)
+	_show_banner("%s missed you…" % state.pet_name,
+		"%d/%d" % [state.segments(), state.xp_math.segments_per_form[state.form()]], _sad_banner)
+	pet.set_busy(false, "sad")
+	care_flow.hold = false
+	print("Neglect event played: lost %d segment(s)" % int(info["lost"]))
+	state.pending_neglect = {}
+	_sad_busy = false
+
+
+func _sad_can_play() -> bool:
+	return pet.visible and not pet.in_home() and not is_evolving() \
+		and pet.state != Pet.State.DRAG
+
+
+## De-evolve on the desktop: a white silhouette flickering new <-> old, faster, ending
+## on the previous form; then its colours come back.
+func _sad_flicker(f: int, s: int, nf: int, ns: int) -> void:
+	pet.rig.set_white(1.0)
+	care_flow.fx(SMOKE_TEX, pet.head_position(), 10.0, 0.8, 0.0, Callable(), 0.5)
+	for i in _sad_swaps:
+		var to_new := i % 2 == 0
+		pet.set_body(nf if to_new else f, ns if to_new else s)
+		pet.rig.set_white(1.0)  # a rebuilt body starts in colour
+		var p := float(i) / maxf(1.0, _sad_swaps - 1.0)
+		await get_tree().create_timer(lerpf(_sad_flick_start, _sad_flick_end, p)).timeout
+	pet.set_body(nf, ns)
+	pet.rig.set_white(1.0)
+	await get_tree().create_timer(0.3).timeout
+	pet.rig.set_white(0.0)
+	await get_tree().create_timer(_sad_step).timeout
 
 
 ## Icon centre: over the head, bobbing gently.

@@ -58,6 +58,10 @@ func _ready() -> void:
 	pet.tuning = tuning
 	pet.start_form = state.form()
 	pet.start_grown = state.segments()
+	if not state.pending_neglect.is_empty():
+		# Lost segments while away: start at the old length so the sad event can shrink it.
+		pet.start_form = int(state.pending_neglect["from_form"])
+		pet.start_grown = int(state.pending_neglect["from_segments"])
 	add_child(pet)
 	state.xp_changed.connect(func(_xp: int) -> void: pet.set_body(state.form(), state.segments()))
 	_place_home()
