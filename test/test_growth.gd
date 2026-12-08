@@ -248,3 +248,33 @@ func test_debug_make_evolve_ready() -> void:
 	assert_false(gs.evolve_ready)
 	assert_eq(gs.xp, 2600)
 	gs.free()
+
+
+# ---------------------------------------------------------------- done-when (plan Phase 6)
+
+## Segment by segment through all 3 forms to fully grown, then all the way back down.
+func test_up_through_all_forms_and_back_down() -> void:
+	var gs := _state(0)
+	var seen: Array[String] = []
+	for i in 60:
+		if gs.xp_math.is_fully_grown(gs.xp):
+			break
+		gs.plus_segment()
+		seen.append("%d/%d%s" % [gs.form(), gs.segments(), "r" if gs.evolve_ready else ""])
+	# form 0: 1..10 (10 = ready), evolve -> 1/0, form 1: 1..10 (ready), evolve -> 2/0, 1..15
+	assert_eq(seen.size(), 10 + 1 + 10 + 1 + 15)
+	assert_eq(seen[9], "0/10r")
+	assert_eq(seen[10], "1/0")
+	assert_eq(seen[20], "1/10r")
+	assert_eq(seen[21], "2/0")
+	assert_eq(seen[-1], "2/15")
+	assert_eq(gs.xp, 5500)
+	var down := 0
+	while gs.lose_segments(1) == 1:
+		down += 1
+	# 15 in form 2, then form 1 from 9 (10 steps incl. de-evolve), then form 0 from 9 (10 steps)
+	assert_eq(down, 15 + 10 + 10)
+	assert_eq(gs.form(), 0)
+	assert_eq(gs.segments(), 0)
+	assert_eq(gs.xp, 0)
+	gs.free()

@@ -72,6 +72,8 @@ func refresh() -> void:
 	else:
 		_form_label.text = "Form %d · segment %d/%d" % [f, state.segments(),
 			xm.segments_per_form[f]]
+	if state.evolve_ready:
+		_form_label.text += " · ready to evolve!"
 	for row in ROWS:
 		var n: String = row[0]
 		var v := state.meters.get_meter(n)
@@ -84,7 +86,12 @@ func refresh() -> void:
 	_xp_bar.max_value = p.y
 	_xp_bar.value = p.x
 	_xp_label.text = "XP %d · next segment %d/%d" % [state.xp, p.x, p.y]
-	if xm.is_fully_grown(state.xp):
+	if state.evolve_ready:
+		# XP waits at the evolve point (design §5.5): full bar, click the pet to evolve.
+		_xp_bar.max_value = 1
+		_xp_bar.value = 1
+		_xp_label.text = "XP %d · click me to evolve" % state.xp
+	elif xm.is_fully_grown(state.xp):
 		_xp_label.text = "XP %d · fully grown" % state.xp
 
 
