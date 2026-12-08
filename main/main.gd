@@ -40,6 +40,7 @@ var _user_hidden := false
 var _fullscreen_hidden := false
 var _fullscreen_every := 1.0  # tuning [fullscreen] check_seconds
 var _fullscreen_t := 0.0
+var _last_fg_info := ""  # dev runs: what the full-screen check last saw (printed when it changes)
 
 
 func _ready() -> void:
@@ -321,6 +322,11 @@ func _windows_step(delta: float) -> void:
 	if _fullscreen_t <= 0.0:
 		_fullscreen_t = _fullscreen_every
 		var full: bool = win.other_app_fullscreen()
+		if OS.is_debug_build() and win.has_method("foreground_info"):
+			var info: String = win.foreground_info()
+			if info != _last_fg_info:
+				_last_fg_info = info
+				print("Full-screen check sees: %s -> %s" % [info, "full-screen" if full else "not full-screen"])
 		if full != _fullscreen_hidden:
 			_fullscreen_hidden = full
 			print("Another app went full-screen" if full else "Full-screen app gone")

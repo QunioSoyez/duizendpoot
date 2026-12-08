@@ -27,8 +27,11 @@ public:
 	void unregister_hotkey();
 	// Hotkey presses since the last call (call once per frame).
 	int64_t take_hotkey_presses();
-	// True if another app's window covers the whole primary monitor (not maximized).
+	// True if another app's window covers the whole primary monitor (a maximized window
+	// counts only if it fits the monitor exactly: Chrome F11 keeps the maximized flag).
 	bool other_app_fullscreen();
+	// Debug: what other_app_fullscreen() sees (foreground window class, ours?, flags, rects).
+	String foreground_info();
 	// HKCU ...\CurrentVersion\Run value (Start with Windows). "" = not set.
 	String get_run_value(const String &name);
 	// Sets it; an empty command removes it.

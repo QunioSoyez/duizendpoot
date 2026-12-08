@@ -13,6 +13,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cstdio>
 #include <cwchar>
 #include <string>
 #endif
@@ -53,6 +54,7 @@ void DuizWin::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("unregister_hotkey"), &DuizWin::unregister_hotkey);
 	ClassDB::bind_method(D_METHOD("take_hotkey_presses"), &DuizWin::take_hotkey_presses);
 	ClassDB::bind_method(D_METHOD("other_app_fullscreen"), &DuizWin::other_app_fullscreen);
+	ClassDB::bind_method(D_METHOD("foreground_info"), &DuizWin::foreground_info);
 	ClassDB::bind_method(D_METHOD("get_run_value", "name"), &DuizWin::get_run_value);
 	ClassDB::bind_method(D_METHOD("set_run_value", "name", "command"), &DuizWin::set_run_value);
 }
@@ -156,8 +158,8 @@ int64_t DuizWin::take_hotkey_presses() {
 bool DuizWin::other_app_fullscreen() {
 #ifdef _WIN32
 	HWND fg = GetForegroundWindow();
-	if (fg == nullptr || !IsWindowVisible(fg) || IsIconic(fg) || IsZoomed(fg)) {
-		return false;  // a maximized window doesn't count: the taskbar still shows
+	if (fg == nullptr || !IsWindowVisible(fg) || IsIconic(fg)) {
+		return false;
 	}
 	DWORD pid = 0;
 	GetWindowThreadProcessId(fg, &pid);
@@ -182,10 +184,48 @@ bool DuizWin::other_app_fullscreen() {
 	if (!GetWindowRect(fg, &r)) {
 		return false;
 	}
-	return r.left <= mi.rcMonitor.left && r.top <= mi.rcMonitor.top &&
-			r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom;
+	const RECT &m = mi.rcMonitor;
+	if (r.left > m.left || r.top > m.top || r.right < m.right || r.bottom < m.bottom) {
+		return false;  // doesn't cover the whole monitor
+	}
+	// Chrome (F11) and others keep the "maximized" flag while full-screen, so the flag
+	// alone can't be trusted. A really maximized window hangs a few px off the edges
+	// (its hidden borders); full-screen fits the monitor exactly. This also keeps a
+	// maximized window from counting when the taskbar is set to auto-hide.
+	if (IsZoomed(fg)) {
+		return r.left == m.left && r.top == m.top && r.right == m.right && r.bottom == m.bottom;
+	}
+	return true;
 #else
 	return false;
+#endif
+}
+
+String DuizWin::foreground_info() {
+#ifdef _WIN32
+	HWND fg = GetForegroundWindow();
+	if (fg == nullptr) {
+		return String("no foreground window");
+	}
+	DWORD pid = 0;
+	GetWindowThreadProcessId(fg, &pid);
+	wchar_t cls[64] = {};
+	GetClassNameW(fg, cls, 64);
+	RECT r = {};
+	GetWindowRect(fg, &r);
+	POINT origin = { 0, 0 };
+	MONITORINFO mi = {};
+	mi.cbSize = sizeof(mi);
+	GetMonitorInfoW(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &mi);
+	wchar_t buf[400];
+	swprintf(buf, 400,
+			L"class=%ls ours=%d visible=%d minimized=%d maximized=%d window=(%ld,%ld)-(%ld,%ld) primary=(%ld,%ld)-(%ld,%ld) dpi=%u",
+			cls, pid == GetCurrentProcessId() ? 1 : 0, IsWindowVisible(fg) ? 1 : 0, IsIconic(fg) ? 1 : 0,
+			IsZoomed(fg) ? 1 : 0, r.left, r.top, r.right, r.bottom,
+			mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom, GetDpiForWindow(fg));
+	return String(buf);
+#else
+	return String();
 #endif
 }
 
