@@ -157,7 +157,7 @@ All points are in art pixels, measured from the **top-left of a frame**, with th
 
 | Item | File(s) | Frame | Frames |
 | --- | --- | --- | --- |
-| Log home | `home/log.png` | 48×24 | 2 (empty; pet inside = eyes in the hole). Hole centre (10, 13) = `Home.DOOR` (Michael's log, Dec 7; hole inside x 4-17, y 9-18). Move the hole → update `Home.DOOR` |
+| Log home | `home/log.png` | 48×24 | 2 (empty; pet inside = eyes in the hole). Hole centre (7, 12) = `Home.DOOR` (Michael's new log, Dec 8; hole inside x 4-9, y 6-18). Move the hole → update `Home.DOOR` |
 | Food | `items/food.png` | 32×32 | 1 |
 | Sponge | `items/sponge.png` | 32×32 | 1 |
 | Ball | `items/ball.png` | 32×32 | 1 |
