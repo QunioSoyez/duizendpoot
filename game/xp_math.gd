@@ -99,3 +99,47 @@ func minus_segment(xp: int) -> int:
 	if f > 0:
 		return xp_for(f - 1, segments_per_form[f - 1] - 1)
 	return 0
+
+
+## The next evolve point after xp (the start XP of form 1, 2, ...), or -1 in the last form.
+func next_evolve_point(xp: int) -> int:
+	xp = clamp_xp(xp)
+	for i in range(1, form_count()):
+		if starts[i] > xp:
+			return starts[i]
+	return -1
+
+
+func is_evolve_point(xp: int) -> bool:
+	for i in range(1, form_count()):
+		if starts[i] == xp:
+			return true
+	return false
+
+
+## Earned XP (design §5.5): adds amount, but stops at the next evolve point
+## (the pet waits there, evolve-ready, until you start the evolution).
+func gain(xp: int, amount: int) -> int:
+	xp = clamp_xp(xp)
+	var to := clamp_xp(xp + maxi(0, amount))
+	var e := next_evolve_point(xp)
+	if e >= 0 and to >= e:
+		return e
+	return to
+
+
+## Neglect (design §5.4): one grown segment less, keeping progress toward the
+## next one. No grown segments left = previous form with all but one of its
+## segments (that progress is dropped). Fully grown = one less. Form 0 with no
+## grown segments can't go lower (returns xp unchanged).
+func lose_segment(xp: int) -> int:
+	xp = clamp_xp(xp)
+	var f := form_of(xp)
+	var s := segments_of(xp)
+	if is_fully_grown(xp):
+		return xp_for(f, s - 1)
+	if s > 0:
+		return xp - per_segment[f]
+	if f > 0:
+		return xp_for(f - 1, segments_per_form[f - 1] - 1)
+	return xp

@@ -46,7 +46,8 @@ func refresh() -> void:
 	var f := state.form()
 	_status.text = "XP %d · form %d · segment %d/%d%s · speed %dx" % [state.xp, f,
 		state.segments(), xm.segments_per_form[f],
-		" (fully grown)" if xm.is_fully_grown(state.xp) else "", int(state.time_scale)]
+		" (fully grown)" if xm.is_fully_grown(state.xp) else
+		(" (evolve-ready)" if state.evolve_ready else ""), int(state.time_scale)]
 
 
 ## XP changed (here or from the segment/form buttons, reset): show it in the box.
@@ -124,8 +125,8 @@ func _build() -> void:
 	xp_row.add_child(_xp_edit)
 	_button(xp_row, "Set", _apply_xp_text)
 	var seg_row := _row(box, "Segment")
-	_button(seg_row, "− segment", func() -> void: state.set_xp(state.xp_math.minus_segment(state.xp)))
-	_button(seg_row, "+ segment", func() -> void: state.set_xp(state.xp_math.plus_segment(state.xp)))
+	_button(seg_row, "− segment", func() -> void: state.lose_segments(1))
+	_button(seg_row, "+ segment", func() -> void: state.plus_segment())
 	var form_row := _row(box, "Form")
 	for f in state.xp_math.form_count():
 		_button(form_row, "Form %d" % f, func() -> void: state.set_xp(state.xp_math.xp_for(f, 0)))

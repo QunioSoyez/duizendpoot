@@ -69,3 +69,33 @@ func test_reads_tuning_file() -> void:
 	var t := XpMath.from_tuning(cfg)
 	assert_eq(t.max_xp, 5500)
 	assert_eq(t.segments_per_form, [10, 10, 15])
+
+
+func test_next_evolve_point() -> void:
+	assert_eq(x.next_evolve_point(0), 1000)
+	assert_eq(x.next_evolve_point(999), 1000)
+	assert_eq(x.next_evolve_point(1000), 2500)
+	assert_eq(x.next_evolve_point(2500), -1)
+	assert_true(x.is_evolve_point(1000))
+	assert_true(x.is_evolve_point(2500))
+	assert_false(x.is_evolve_point(0))
+	assert_false(x.is_evolve_point(5500))
+
+
+func test_gain_stops_at_evolve_point() -> void:
+	assert_eq(x.gain(950, 30), 980)
+	assert_eq(x.gain(950, 200), 1000)
+	assert_eq(x.gain(1000, 200), 1200)
+	assert_eq(x.gain(2450, 400), 2500)
+	assert_eq(x.gain(5450, 400), 5500)
+	assert_eq(x.gain(500, -50), 500)
+
+
+func test_lose_segment() -> void:
+	assert_eq(x.lose_segment(450), 350)     # keeps progress toward the next one
+	assert_eq(x.lose_segment(1000), 900)    # no grown segments: form 0 with 9
+	assert_eq(x.lose_segment(1050), 900)
+	assert_eq(x.lose_segment(2500), 2350)   # form 1 with 9
+	assert_eq(x.lose_segment(5500), 5300)   # fully grown: 14/15
+	assert_eq(x.lose_segment(60), 60)       # form 0 base can't go lower
+	assert_eq(x.lose_segment(0), 0)

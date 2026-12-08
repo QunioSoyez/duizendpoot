@@ -10,6 +10,10 @@ signal meters_changed
 signal cared(action: String, xp_gained: int)
 ## Started or stopped sulking (Happiness <= 15 starts it, >= 25 ends it).
 signal sulking_changed(on: bool)
+## Reached an evolve point (on = true) or evolved / lost it (false). Design §5.5.
+signal evolve_ready_changed(on: bool)
+## Time away cost segments (design §5.4). info = pending_neglect.
+signal neglected(info: Dictionary)
 
 var pet_name := "Duizendpoot"
 var xp := 0
@@ -17,6 +21,13 @@ var meters: Meters
 var mood: Mood
 var xp_math: XpMath
 var care: Care
+var growth: Growth
+## XP stopped at an evolve point (1000 / 2500): shown as the old form at full
+## length until the evolution plays. Saved (design §5.5).
+var evolve_ready := false
+## Last neglect loss, for the sad event on return (Phase 6 step 6 plays it, then clears it):
+## {"lost", "from_form", "from_segments", "to_form", "to_segments", "away_hours"}.
+var pending_neglect := {}
 var store: SaveStore
 var time_scale := 1.0      # debug panel: 1x / 10x / 100x
 var asleep := false        # set by the Sleep interaction (Phase 4)
@@ -29,6 +40,7 @@ var _away_cap := 720.0
 var _save_timer := 0.0
 var _emit_timer := 0.0
 var _last_unix := 0.0
+var _passive_acc := 0.0    # passive XP not yet added (fractions)
 
 
 ## Call before add_child: reads tuning, loads the save and catches up away time.
@@ -37,6 +49,7 @@ func setup(cfg: ConfigFile, save_path := "user://save.json") -> void:
 	mood = Mood.from_tuning(cfg)
 	xp_math = XpMath.from_tuning(cfg)
 	care = Care.from_tuning(cfg)
+	growth = Growth.from_tuning(cfg)
 	store = SaveStore.new(save_path)
 	_autosave = float(cfg.get_value("save", "autosave_seconds", _autosave))
 	_gap_seconds = float(cfg.get_value("meters", "gap_seconds", _gap_seconds))
@@ -55,6 +68,7 @@ func _load() -> void:
 		return
 	pet_name = str(d.get("name", pet_name))
 	xp = xp_math.clamp_xp(int(d.get("xp", 0)))
+	evolve_ready = bool(d.get("evolve_ready", false)) and xp_math.is_evolve_point(xp)
 	var m: Variant = d.get("meters", {})
 	if m is Dictionary:
 		meters.load_dict(m)
@@ -63,7 +77,8 @@ func _load() -> void:
 	if c is Dictionary:
 		care.load_dict(c)
 	var saved_at := float(d.get("saved_at", now))
-	print("Save loaded: %s, XP %d (form %d, segment %d)." % [pet_name, xp, form(), segments()])
+	print("Save loaded: %s, XP %d (form %d, segment %d%s)." % [pet_name, xp, form(), segments(),
+		", evolve-ready" if evolve_ready else ""])
 	catch_up(now - saved_at)
 
 
@@ -77,6 +92,24 @@ func catch_up(seconds: float) -> void:
 	print("Away for %.2f h: meters caught up (Happiness %.0f)." % [hours, meters.happiness()])
 	meters_changed.emit()
 	_check_mood()
+	_neglect(hours)
+
+
+## Long absence: segments lost (design §5.4); kept in pending_neglect for the sad event.
+func _neglect(hours: float) -> void:
+	var n := growth.segments_lost(hours)
+	if n <= 0:
+		return
+	var from_form := form()
+	var from_segs := segments()
+	var lost := lose_segments(n)
+	if lost <= 0:
+		return
+	pending_neglect = {"lost": lost, "from_form": from_form, "from_segments": from_segs,
+		"to_form": form(), "to_segments": segments(), "away_hours": hours}
+	print("Neglect: away %.1f h, lost %d segment(s): form %d %d -> form %d %d (XP %d)" % [
+		hours, lost, from_form, from_segs, form(), segments(), xp])
+	neglected.emit(pending_neglect)
 
 
 func _process(delta: float) -> void:
@@ -87,8 +120,10 @@ func _process(delta: float) -> void:
 		catch_up(gap)  # the app wasn't running (e.g. PC asleep); skip this frame's delta
 	else:
 		var mode := Meters.Mode.ASLEEP if asleep else Meters.Mode.OPEN
-		meters.tick(delta * time_scale / 3600.0, mode)
+		var hours := delta * time_scale / 3600.0
+		meters.tick(hours, mode)
 		_check_mood()
+		_passive(hours)
 	_emit_timer += delta
 	if _emit_timer >= 0.25:
 		_emit_timer = 0.0
@@ -107,6 +142,7 @@ func save_now() -> void:
 	store.write({
 		"name": pet_name,
 		"xp": xp,
+		"evolve_ready": evolve_ready,
 		"meters": meters.to_dict(),
 		"care": care.to_dict(),
 		"toolbar_open": toolbar_open,
@@ -114,24 +150,97 @@ func save_now() -> void:
 	})
 
 
+## The form shown. While evolve-ready it's still the old form (design §5.5).
 func form() -> int:
+	if evolve_ready:
+		return maxi(0, xp_math.form_of(xp) - 1)
 	return xp_math.form_of(xp)
 
 
+## Grown segments shown. While evolve-ready: the old form at full length.
 func segments() -> int:
+	if evolve_ready:
+		return xp_math.segments_per_form[form()]
 	return xp_math.segments_of(xp)
 
 
+## Debug: sets XP directly (clears evolve-ready; the form follows XP).
 func set_xp(value: int) -> void:
+	_apply_xp(value, false)
+
+
+## Earned XP (care, passive). Nothing while evolve-ready; stops at the next evolve
+## point and becomes evolve-ready there. Returns the XP actually added.
+func gain_xp(amount: int) -> int:
+	if evolve_ready or amount <= 0:
+		return 0
+	var old := xp
+	var to := xp_math.gain(xp, amount)
+	_apply_xp(to, to > old and xp_math.is_evolve_point(to))
+	return xp - old
+
+
+## Evolution reveal (design §5.5): the new form starts its base body; XP counts again.
+func evolve() -> void:
+	if not evolve_ready:
+		return
+	_apply_xp(xp, false)
+	save_now()
+
+
+## Debug + segment: like earning that segment (the 10th makes it evolve-ready);
+## while ready it evolves.
+func plus_segment() -> void:
+	if evolve_ready:
+		evolve()
+		return
+	var to := xp_math.plus_segment(xp)
+	_apply_xp(to, to > xp and xp_math.is_evolve_point(to))
+
+
+## Neglect / debug − segment: loses up to n segments (de-evolving when a form runs
+## out; evolve-ready is cleared). Returns how many were lost.
+func lose_segments(n: int) -> int:
+	var v := xp
+	var lost := 0
+	for i in n:
+		var nv := xp_math.lose_segment(v)
+		if nv == v:
+			break
+		v = nv
+		lost += 1
+	if lost > 0:
+		_apply_xp(v, false)
+	return lost
+
+
+func _apply_xp(value: int, ready: bool) -> void:
 	var v := xp_math.clamp_xp(value)
-	if v == xp:
+	if v == xp and ready == evolve_ready:
 		return
 	var old_form := form()
+	var ready_changed := ready != evolve_ready
 	xp = v
+	evolve_ready = ready
 	if form() != old_form:
 		print("Form %d -> %d (XP %d)" % [old_form, form(), xp])
+	if ready_changed:
+		print("Evolve-ready: %s (XP %d)" % [ready, xp])
+		evolve_ready_changed.emit(ready)
 	xp_changed.emit(xp)
 	meters_changed.emit()
+
+
+## Passive XP while open (awake or asleep), added in whole points.
+func _passive(hours: float) -> void:
+	if evolve_ready or xp_math.is_fully_grown(xp):
+		_passive_acc = 0.0
+		return
+	_passive_acc += growth.passive_xp(hours, meters.happiness())
+	if _passive_acc >= 1.0:
+		var n := int(_passive_acc)
+		_passive_acc -= n
+		gain_xp(n)
 
 
 ## Care action clock: real seconds since the app started (cooldowns ignore the
@@ -141,16 +250,20 @@ func care_now() -> float:
 
 
 ## Does a care action if it's off cooldown: meters change, XP is added (daily
-## cap applies; none while sulking). Returns false if it was on cooldown.
+## cap applies; none while sulking or evolve-ready, and then the cap isn't used up).
+## Returns false if it was on cooldown.
 func do_care(action: String) -> bool:
 	var gained := care.apply(action, meters, care_now(), Time.get_date_string_from_system(),
-		not mood.sulking)
+		not mood.sulking and not evolve_ready)
 	if gained < 0:
 		return false
-	print("Care: %s (+%d XP, %d/%d today%s)" % [action, gained, care.xp_today,
-		care.daily_xp_cap, "; sulking, no XP" if mood.sulking else ""])
 	if gained > 0:
-		set_xp(xp + gained)
+		var added := gain_xp(gained)
+		care.xp_today -= gained - added  # XP cut off at an evolve point doesn't count
+		gained = added
+	print("Care: %s (+%d XP, %d/%d today%s)" % [action, gained, care.xp_today,
+		care.daily_xp_cap, "; sulking, no XP" if mood.sulking else
+		("; evolve-ready, no XP" if evolve_ready else "")])
 	meters_changed.emit()
 	cared.emit(action, gained)
 	return true
@@ -184,6 +297,8 @@ func set_meter(n: String, value: float) -> void:
 func reset_pet() -> void:
 	meters.reset()
 	mood.reset()
+	pending_neglect = {}
+	_passive_acc = 0.0
 	set_xp(0)
 	meters_changed.emit()
 	save_now()
