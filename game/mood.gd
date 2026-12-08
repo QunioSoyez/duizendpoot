@@ -44,6 +44,13 @@ func is_playful(m: Meters) -> bool:
 	return m.get_meter("fun") >= playful_fun
 
 
+## Random hiding (plan Phase 5 step 4) only happens while content or playful
+## (not tired or sulking).
+func can_hide(m: Meters) -> bool:
+	var k := pick(m)
+	return k == Kind.CONTENT or k == Kind.PLAYFUL
+
+
 ## Starts or ends sulking from Happiness. Returns true if it changed.
 func update(m: Meters) -> bool:
 	var was := sulking

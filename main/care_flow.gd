@@ -22,6 +22,11 @@ extends Node
 ## about [mood] sulk_seconds while its meters fill up to Happiness 25, then comes
 ## out. Pressing Food or Ball cheers it up at once: it comes out for it. Sponge
 ## gets a broken heart from the hole. Care XP is blocked while sulking.
+## Hiding (Phase 5 step 4): while awake and content or playful, every [hide]
+## every_min-every_max seconds it pops into the log for stay_min-stay_max seconds.
+## A log click or Food/Sponge/Ball brings it out early (the item works as usual);
+## the Sleep button makes it fall asleep in there; tired in there = it dozes off;
+## sulking in there = the hide becomes a sulk. Log click while sulking = broken heart.
 ## Needs: while awake, a meter at or below [emotes] low shows its emote bubble
 ## over the head now and then (low Energy shows a little Zzz instead).
 
@@ -46,6 +51,7 @@ enum Feed { NONE, DRAG, GO, EAT }
 enum Play { NONE, DRAG, FETCH, CARRY }
 enum Sleep { AWAKE, GO, ASLEEP }
 enum Sulk { NONE, GO, IN }  # sulking: not in the log / on its way in / inside
+enum Hide { NONE, GO, IN }  # random hiding: not hiding / on its way in / inside
 
 var state: GameState    # all set by main before add_child
 var pet: Pet
@@ -80,6 +86,14 @@ var _stay_up := 300.0
 var _bed_t := -1.0     # tired spell: seconds until it goes to bed (< 0 = not counting)
 var _stay_up_t := 0.0  # woken while tired: seconds it stays up before the tired spell starts
 var _sulk := Sulk.NONE
+var _hide := Hide.NONE
+var _hide_every_min := 600.0
+var _hide_every_max := 1200.0
+var _hide_stay_min := 20.0
+var _hide_stay_max := 60.0
+var _hide_next := 600.0      # seconds (awake, out of the log) until the next hide
+var _hide_left := 0.0        # seconds left inside while hiding
+var _hide_out_on_arrival := false  # called out while already crawling in: comes straight back out
 var _emote_low := 25.0
 var _emote_every := 10.0
 var _emote_seconds := 2.5
@@ -99,6 +113,11 @@ func _ready() -> void:
 	_spell_min = float(tuning.get_value("tired", "spell_min", _spell_min))
 	_spell_max = maxf(_spell_min, float(tuning.get_value("tired", "spell_max", _spell_max)))
 	_stay_up = float(tuning.get_value("tired", "stay_up", _stay_up))
+	_hide_every_min = float(tuning.get_value("hide", "every_min", _hide_every_min))
+	_hide_every_max = maxf(_hide_every_min, float(tuning.get_value("hide", "every_max", _hide_every_max)))
+	_hide_stay_min = float(tuning.get_value("hide", "stay_min", _hide_stay_min))
+	_hide_stay_max = maxf(_hide_stay_min, float(tuning.get_value("hide", "stay_max", _hide_stay_max)))
+	_hide_next = randf_range(_hide_every_min, _hide_every_max)
 	pet.rubbed.connect(_on_pet_rubbed)
 	toolbar.item_pressed.connect(_on_item_pressed)
 	toolbar.mouse_released.connect(_on_toolbar_released)
@@ -142,16 +161,20 @@ func _on_item_pressed(item: String) -> void:
 		return
 	if _sleep == Sleep.GO and pet.cancel_home():
 		_awake("woken up for the %s" % item)  # still walking to bed: stays out for it
-	if pet.in_home():
+	var was_hiding := _hide != Hide.NONE
+	if was_hiding:
+		_stop_hiding("came out for the %s" % item)  # the item works as usual
+	if pet.in_home() and not was_hiding:
 		if _sulk == Sulk.IN and _sleep == Sleep.AWAKE and (item == "food" or item == "ball"):
 			_lure_out(item)  # a treat: sulk's over, out it comes (the item works as usual)
-		else:
+		elif _sleep != Sleep.AWAKE or _sulk != Sulk.NONE:
 			if _sleep != Sleep.AWAKE:
 				_zzz_from_hole()  # asleep (or crawling in to sleep): Zzz's answer from the log
 			elif _sulk == Sulk.IN:
 				_from_hole(EMOTES["affection"])  # sulking: a broken heart from the log
 			print("Care: %s ignored (pet is in the log)" % item)
 			return
+		# else it's on its way out of the log: the item works as usual
 	match item:
 		"food":
 			_start_feed()
@@ -408,12 +431,37 @@ func _end_play(why: String) -> void:
 
 # ---------------------------------------------------------------- sleep
 
-## Sleep button / click on the log: off to bed, or wake up if going/asleep.
+## Sleep button: off to bed, or wake up if going/asleep. Hiding: it sleeps in there.
 func toggle_sleep() -> void:
 	if _sleep != Sleep.AWAKE:
 		wake("woken up")
+	elif _hide == Hide.IN and pet.is_inside():
+		_hide = Hide.NONE
+		_next_hide()
+		_fall_asleep("Sleep pressed while hiding")
+	elif _hide == Hide.GO:
+		_hide = Hide.NONE  # on its way in to hide: it's a bed trip now
+		_hide_out_on_arrival = false
+		_next_hide()
+		_go_to_bed("hiding trip is now a bed trip")  # (enter_home does nothing: already on its way)
 	elif pet.in_home():
-		print("Sleep: ignored (pet is in the log)")  # step 4 decides what a log click does while hiding
+		print("Sleep: ignored (pet is in the log)")
+	else:
+		_go_to_bed("off to bed")
+
+
+## Click on the log: wakes it (asleep), brings it out (hiding), a broken heart
+## from the hole (sulking), otherwise off to bed.
+func on_log_clicked() -> void:
+	if _sleep != Sleep.AWAKE:
+		wake("woken up")
+	elif _hide != Hide.NONE:
+		_stop_hiding("log clicked")
+	elif _sulk == Sulk.IN:
+		_from_hole(EMOTES["affection"])
+		print("Mood: log clicked while sulking (broken heart)")
+	elif pet.in_home():
+		print("Log click ignored (pet is in/at the log)")
 	else:
 		_go_to_bed("off to bed")
 
@@ -494,16 +542,34 @@ func _on_pet_entered_home() -> void:
 			_sulk = Sulk.NONE  # cheered up while crawling in: straight back out
 			_come_out.call_deferred()  # after main has shown the eyes in the hole
 		return
+	if _hide == Hide.GO:
+		if _hide_out_on_arrival:
+			_hide = Hide.NONE
+			_hide_out_on_arrival = false
+			_come_out.call_deferred()  # after main has shown the eyes in the hole
+			print("Hide: called out on the way in")
+		else:
+			_hide = Hide.IN
+			_hide_left = randf_range(_hide_stay_min, _hide_stay_max)
+			print("Hide: hiding in the log for %.0f s" % _hide_left)
+		return
 	if _sleep != Sleep.GO:
-		return  # dev trip (or hiding, step 4)
+		return  # crawled in some other way (nothing to do)
 	if _wake_on_arrival:
 		_awake("woken on the way in")
 		_come_out.call_deferred()  # after main has shown the eyes in the hole
 		return
+	_fall_asleep("zzz in the log")
+
+
+## Already inside the log: goes to sleep right there.
+func _fall_asleep(why: String) -> void:
 	_sleep = Sleep.ASLEEP
+	_wake_on_arrival = false
+	toolbar.set_active("sleep", true)
 	state.asleep = true
 	_zzz_t = 0.5
-	print("Sleep: zzz in the log (Energy %.0f)" % _energy())
+	print("Sleep: %s (Energy %.0f)" % [why, _energy()])
 
 
 ## Out of the log: if food went down while it was crawling out, go get it.
@@ -519,6 +585,11 @@ func _on_pet_home_cancelled() -> void:
 		_sulk = Sulk.NONE
 		_swallow_click = true
 		print("Mood: picked up on the way to sulk")
+	elif _hide == Hide.GO:
+		_hide = Hide.NONE
+		_swallow_click = true
+		_next_hide()
+		print("Hide: picked up on the way to hide")
 	elif _sleep == Sleep.GO:
 		_swallow_click = true  # the click that picked it up doesn't also open the meters
 		_awake("picked up on the way to bed")
@@ -583,10 +654,16 @@ func _energy() -> float:
 func _mood_step(delta: float) -> void:
 	pet.set_playful(state.mood.is_playful(state.meters))
 	if state.mood.sulking:
+		if _hide != Hide.NONE:
+			_hide = Hide.NONE  # the hide turns into a sulk (it stays in / keeps going in)
+			_hide_out_on_arrival = false
+			_next_hide()
+			print("Hide: sulking now")
 		_sulk_step(delta)
 	elif _sulk != Sulk.NONE:
 		_stop_sulking()
 	if _sleep == Sleep.AWAKE and _sulk == Sulk.NONE:
+		_hide_step(delta)
 		_tired_step(delta)
 
 
@@ -629,6 +706,80 @@ func _stop_sulking() -> void:
 				_come_out()
 	if _sulk == Sulk.NONE:
 		print("Mood: cheered up (Happiness %.1f)" % state.meters.happiness())
+
+
+# ---------------------------------------------------------------- random hiding
+
+## Awake and not sulking: counts down to the next hide while it's out; while
+## hiding, counts down its time in the log (tired in there = it dozes off).
+func _hide_step(delta: float) -> void:
+	match _hide:
+		Hide.NONE:
+			if pet.in_home():
+				return  # on its way out of the log (the clock runs only while it's out)
+			_hide_next -= delta
+			if _hide_next > 0.0:
+				return
+			_next_hide()
+			if _can_hide():
+				_start_hide("time to hide")
+			else:
+				print("Hide: skipped (busy or not in the mood); next in %.0f s" % _hide_next)
+		Hide.IN:
+			if state.mood.is_tired(state.meters):
+				_hide = Hide.NONE
+				_fall_asleep("tired, dozed off while hiding")
+				return
+			_hide_left -= delta
+			if _hide_left <= 0.0:
+				_stop_hiding("done hiding")
+
+
+func _can_hide() -> bool:
+	return pet.visible and not pet.in_home() and state.mood.can_hide(state.meters) \
+		and _food == null and _ball == null and _sponge == null \
+		and pet.state != Pet.State.DRAG
+
+
+func _next_hide() -> void:
+	_hide_next = randf_range(_hide_every_min, _hide_every_max)
+
+
+func _start_hide(why: String) -> void:
+	_hide = Hide.GO
+	_hide_out_on_arrival = false
+	pet.set_tired(false)  # the log trip has its own speeds
+	pet.enter_home(home.door_position())
+	print("Hide: ", why)
+
+
+## Hiding's over (time's up, log click, an item pressed): out it comes. Still
+## walking there = the trip's off; already crawling in = straight back out.
+func _stop_hiding(why: String) -> void:
+	match _hide:
+		Hide.GO:
+			if pet.cancel_home():
+				_hide = Hide.NONE
+			else:
+				_hide_out_on_arrival = true  # _on_pet_entered_home sends it back out
+		Hide.IN:
+			_hide = Hide.NONE
+			if pet.is_inside():
+				_come_out()
+	_next_hide()
+	print("Hide: ", why)
+
+
+## Dev tray item: hide now, or come out if hiding.
+func dev_hide() -> void:
+	if _sleep != Sleep.AWAKE or _sulk != Sulk.NONE:
+		print("Hide (dev): ignored while it's asleep, going to bed or sulking")
+	elif _hide != Hide.NONE:
+		_stop_hiding("dev: come out")
+	elif pet.in_home():
+		print("Hide (dev): ignored (it's on its way out of the log)")
+	else:
+		_start_hide("dev: hide now")
 
 
 # ---------------------------------------------------------------- needs (emote bubbles)

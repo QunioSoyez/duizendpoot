@@ -125,3 +125,16 @@ func test_reads_tuning_and_keeps_end_above_start() -> void:
 	assert_eq(t.sulk_seconds, 60.0)
 	assert_eq(t.playful_fun, 60.0)
 	assert_eq(t.tired_energy, 25.0)
+
+
+func test_hides_only_while_content_or_playful() -> void:
+	_all(50)
+	md.update(m)
+	assert_true(md.can_hide(m), "content")
+	m.set_meter("fun", 90)
+	assert_true(md.can_hide(m), "playful")
+	m.set_meter("energy", 20)
+	assert_false(md.can_hide(m), "tired")
+	_all(10)
+	md.update(m)
+	assert_false(md.can_hide(m), "sulking")

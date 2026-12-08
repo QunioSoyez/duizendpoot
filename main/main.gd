@@ -67,7 +67,7 @@ func _ready() -> void:
 	care_flow.tuning = tuning
 	care_flow.item_scale = maxi(1, int(tuning.get_value("pet", "item_scale", 1)))
 	add_child(care_flow)
-	home.clicked.connect(care_flow.toggle_sleep)
+	home.clicked.connect(care_flow.on_log_clicked)
 	pet.entered_home.connect(_on_pet_entered_home)
 
 	meters_panel = MetersPanel.new()
@@ -126,7 +126,7 @@ func _make_tray() -> void:
 	if debug_panel != null:
 		tray_menu.add_separator()
 		tray_menu.add_item("Debug panel", Menu.DEBUG)
-		tray_menu.add_item("Log: go in / come out (dev)", Menu.HOME_DEV)
+		tray_menu.add_item("Hide now / come out (dev)", Menu.HOME_DEV)
 	tray_menu.add_separator()
 	tray_menu.add_item("Quit", Menu.QUIT)
 	tray_menu.id_pressed.connect(_on_menu)
@@ -166,17 +166,10 @@ func _on_menu(id: int) -> void:
 			get_tree().quit()
 
 
-## Dev (Phase 5 step 1): sends the pet into the log, or brings it back out.
+## Dev (Phase 5 step 4): hide in the log now, or come out if hiding.
 func _dev_home() -> void:
-	if care_flow.is_sleeping() or care_flow.is_sulking():
-		print("Home (dev): ignored while it's asleep, going to bed or sulking")
-		return
-	if pet.is_inside():
-		home.set_occupied(false)
-		pet.leave_home(home.door_position())
-	elif not pet.in_home():
-		meters_panel.visible = false
-		pet.enter_home(home.door_position())
+	meters_panel.visible = false
+	care_flow.dev_hide()
 
 
 func _on_pet_entered_home() -> void:
