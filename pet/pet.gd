@@ -35,6 +35,7 @@ const MARGIN := 2  # art px of empty space around the body inside the window
 var tuning: ConfigFile  # set by main before add_child
 var start_form := 0     # set by main before add_child (from the save's XP)
 var start_grown := 0
+var start_scale := 0     # set by main before add_child (pet size; 0 = tuning [pet] scale)
 var chase_on := true
 var state := State.WANDER
 var rig: PetRig
@@ -236,6 +237,28 @@ func head_position() -> Vector2:
 	return _anchor
 
 
+## A point dy screen px above the head centre, for bubbles, icons and banners.
+## The offsets are tuned at 2x; at a bigger pet size the point goes up with the
+## head's extra height, so nothing sits on the face.
+func over_head(dy: float) -> Vector2:
+	var lift := rig.head_size().y / 2.0 * (_scale - 2) if _scale > 2 else 0.0
+	return _anchor + Vector2(0, -dy - lift)
+
+
+## Pet size on screen (x art px).
+func pet_scale() -> int:
+	return _scale
+
+
+## Tray "Pet size" (Phase 7): resizes the same window in place (head stays put).
+func set_scale(px: int) -> void:
+	px = maxi(1, px)
+	if px == _scale:
+		return
+	_scale = px
+	_rebuild()
+
+
 ## A point along the body on screen: 0 = head centre, 1 = tail (the body is
 ## drawn level with the head; the small bob is ignored).
 func body_point(t: float) -> Vector2:
@@ -334,7 +357,7 @@ func _cfg(section: String, key: String, default: Variant) -> Variant:
 
 
 func _read_tuning() -> void:
-	_scale = maxi(1, int(_cfg("pet", "scale", 2)))
+	_scale = start_scale if start_scale > 0 else maxi(1, int(_cfg("pet", "scale", 2)))
 	_form = start_form
 	_grown = start_grown
 	_wander_speed = float(_cfg("movement", "wander_speed", _wander_speed))

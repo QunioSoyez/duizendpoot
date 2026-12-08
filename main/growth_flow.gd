@@ -180,8 +180,8 @@ func _sad(info: Dictionary, delay: float) -> void:
 	var to_f := int(info["to_form"])
 	var to_s := int(info["to_segments"])
 	pet.set_body(f, s)
-	care_flow.fx(HEART_BROKEN_TEX, pet.head_position() + Vector2(0, -36), 6.0, 2.0, 0.0,
-		func() -> Vector2: return pet.head_position() + Vector2(0, -36), 0.8)
+	care_flow.fx(HEART_BROKEN_TEX, pet.over_head(36), 6.0, 2.0, 0.0,
+		func() -> Vector2: return pet.over_head(36), 0.8)
 	await get_tree().create_timer(0.6).timeout
 	var guard := 0
 	while (f != to_f or s != to_s) and guard < 100:
@@ -235,7 +235,7 @@ func _sad_flicker(f: int, s: int, nf: int, ns: int) -> void:
 
 ## Icon centre: over the head, bobbing gently.
 func _icon_point() -> Vector2:
-	return pet.head_position() + Vector2(0, -_icon_dy + sin(_t * _icon_bob_speed) * _icon_bob)
+	return pet.over_head(_icon_dy) + Vector2(0, sin(_t * _icon_bob_speed) * _icon_bob)
 
 
 func _remember() -> void:
@@ -297,4 +297,4 @@ func _show_banner(text: String, extra: String, seconds: float) -> void:
 func _banner_point() -> Vector2:
 	if pet.in_home():
 		return home.door_position() + Vector2(0, -28)
-	return pet.head_position() + Vector2(0, -_banner_dy)
+	return pet.over_head(_banner_dy)

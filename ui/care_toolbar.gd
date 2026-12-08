@@ -30,7 +30,7 @@ const SLOT_HOVER := Color("#3a4860")
 const ACTIVE := Color("#e8c547")
 
 var state: GameState  # set by main before add_child
-var scale_px := 2     # set by main before add_child (tuning [pet] scale)
+var icon_px := 32     # icon size on screen; set by main (32 x [pet] item_scale; not the pet size)
 var gap := 4          # screen px between the toolbar and the home
 
 var _canvas: Control
@@ -55,7 +55,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_slot = 16 * scale_px + 2 * PAD
+	_slot = icon_px + 2 * PAD
 	_open = state.toolbar_open
 	_font = ThemeDB.fallback_font
 	for it in ITEMS:
@@ -174,7 +174,7 @@ func _draw_bar() -> void:
 		_canvas.draw_rect(r.grow(-2), SLOT_HOVER if i == _hover else SLOT)
 		if _active.get(item, false):
 			_canvas.draw_rect(r.grow(-3), ACTIVE, false, 2.0)
-		var icon_r := Rect2(r.position + Vector2(PAD, PAD), Vector2(16, 16) * scale_px)
+		var icon_r := Rect2(r.position + Vector2(PAD, PAD), Vector2(icon_px, icon_px))
 		var frac := 0.0 if action == "" else state.care.cooldown_fraction(action, now)
 		var dim: bool = frac > 0.0 or bool(_busy.get(item, false))
 		_canvas.draw_texture_rect(_icons[item], icon_r, false,

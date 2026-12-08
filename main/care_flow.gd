@@ -361,7 +361,7 @@ func _scrub_step() -> void:
 		for i in 5:
 			_fx(BUBBLE_TEX, c + Vector2(randf_range(-20, 20), randf_range(-8, 8)), 40.0, 1.1,
 				randf_range(-12, 12))
-		_fx(SPARKLE_TEX, pet.head_position() + Vector2(0, -14), 20.0, 0.8)
+		_fx(SPARKLE_TEX, pet.over_head(14), 20.0, 0.8)
 		_end_clean("clean!")
 
 
@@ -802,7 +802,7 @@ func _show_need() -> void:
 		return
 	var need := low[_emote_next % low.size()]
 	_emote_next += 1
-	var above := func() -> Vector2: return pet.head_position() + Vector2(0, -36 - need_lift)
+	var above := func() -> Vector2: return pet.over_head(36 + need_lift)
 	var at: Vector2 = above.call()
 	if need == "energy":
 		_fx(ZZZ_TEX, at, 16.0, 1.6, 6.0)  # tired: a little yawn of Zzz's

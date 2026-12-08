@@ -1,17 +1,22 @@
 extends Node
 ## App entry point. Loads the game state (save + time away), creates the pet,
-## the log home with the care toolbar, the meters panel and (dev builds) the debug panel, sets up the tray icon, and hides Godot's main window
+## the log home with the care toolbar, the meters panel and (dev builds) the debug panel, sets up the tray icon
+## (menu order: design §4 / §9 Round 8; app settings in settings.cfg, game\settings.gd), and hides Godot's main window
 ## (shrunk to 1x1, click-through, "tool window" style so it has no taskbar
-## button or Alt+Tab entry; design §4). The pet lives in its own child window.
+## button or Alt+Tab entry; design §4). Windows-only calls go through the DuizWin
+## GDExtension (bin\, source in native\); without it the app still runs, minus those features. The pet lives in its own child window.
 ## Run from the repo root:
 ##   C:\games\GODOT\Godot_v4.6.2-stable_win64_console.exe --path .
 
 const TUNING_PATH := "res://tuning.cfg"
 const TRAY_ICON := "res://spike/tray_icon.png"  # until the real app icon (Phase 7)
 
-enum Menu { TOGGLE_PET, METERS, CHASE, DEBUG, QUIT, HOME_DEV, RENAME }
+enum Menu { TOGGLE_PET, METERS, CHASE, DEBUG, QUIT, HOME_DEV, RENAME, SOUND, AUTOSTART, HELP,
+	SIZE_2, SIZE_3 }
+const SIZE_IDS := { 2: Menu.SIZE_2, 3: Menu.SIZE_3 }
 
 var state: GameState
+var settings: Settings
 var pet: Pet
 var home: Home
 var toolbar: CareToolbar
@@ -23,10 +28,22 @@ var meters_panel: MetersPanel
 var debug_panel: DebugPanel
 var tray: StatusIndicator
 var tray_menu: PopupMenu
-var toolwin_proc := {}  # PowerShell helper (stdio, stderr, pid) while it runs
+var size_menu: PopupMenu
+var _want_px := 0  # tray Pet size waiting to be applied (see _apply_pet_size)
+var win: RefCounted  # DuizWin GDExtension (Windows helpers); null if the DLL isn't there
 
 
 func _ready() -> void:
+	if ClassDB.class_exists("DuizWin"):
+		win = ClassDB.instantiate("DuizWin")
+		# Only one copy may run (Start with Windows + a manual start would fight over the save).
+		if not win.claim_single_instance("Duizendpoot.SingleInstance"):
+			print("Duizendpoot is already running; this copy quits.")
+			set_process(false)
+			get_tree().quit()
+			return
+	else:
+		print("DuizWin extension not loaded: no taskbar hiding, hotkey, full-screen hiding or autostart.")
 	var tuning := ConfigFile.new()
 	var err := tuning.load(TUNING_PATH)
 	if err != OK:
@@ -38,7 +55,10 @@ func _ready() -> void:
 	state.setup(tuning)
 	add_child(state)
 
-	var px := maxi(1, int(tuning.get_value("pet", "scale", 2)))
+	settings = Settings.new()
+	settings.load_file()
+	var px := settings.scale_or(int(tuning.get_value("pet", "scale", 2)))
+	var item_scale := maxi(1, int(tuning.get_value("pet", "item_scale", 1)))
 	home = Home.new()
 	home.scale_px = px
 	home.margin = Vector2i(int(tuning.get_value("home", "margin_x", 8)),
@@ -48,7 +68,7 @@ func _ready() -> void:
 	add_child(home)
 	toolbar = CareToolbar.new()
 	toolbar.state = state
-	toolbar.scale_px = px
+	toolbar.icon_px = 32 * item_scale  # toolbar keeps its size at any pet size (Round 8 P2)
 	toolbar.gap = int(tuning.get_value("toolbar", "gap", 4))
 	add_child(toolbar)
 	# The pet window is created AFTER the log and toolbar so Windows stacks it on top
@@ -58,11 +78,13 @@ func _ready() -> void:
 	pet.tuning = tuning
 	pet.start_form = state.form()
 	pet.start_grown = state.segments()
+	pet.start_scale = px
 	if not state.pending_neglect.is_empty():
 		# Lost segments while away: start at the old length so the sad event can shrink it.
 		pet.start_form = int(state.pending_neglect["from_form"])
 		pet.start_grown = int(state.pending_neglect["from_segments"])
 	add_child(pet)
+	pet.chase_on = settings.chase_on  # (the tray switch is remembered; tuning [chase] is only the first default)
 	state.xp_changed.connect(func(_xp: int) -> void: pet.set_body(state.form(), state.segments()))
 	_place_home()
 	care_flow = CareFlow.new()
@@ -71,7 +93,7 @@ func _ready() -> void:
 	care_flow.toolbar = toolbar
 	care_flow.home = home
 	care_flow.tuning = tuning
-	care_flow.item_scale = maxi(1, int(tuning.get_value("pet", "item_scale", 1)))
+	care_flow.item_scale = item_scale
 	add_child(care_flow)
 	home.clicked.connect(care_flow.on_log_clicked)
 	growth_flow = GrowthFlow.new()
@@ -110,9 +132,9 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if pet.roam_area() != _placed_area:
 		_place_home()  # work area changed (display scale, taskbar)
+	_apply_pet_size()
 	if meters_panel.visible:
 		meters_panel.follow(pet.screen_rect(), pet.roam_area())
-	_poll_tool_window_helper()
 
 
 func _place_home() -> void:
@@ -150,7 +172,22 @@ func _make_tray() -> void:
 	tray_menu.add_item("Meters", Menu.METERS)
 	tray_menu.add_item("Rename…", Menu.RENAME)
 	tray_menu.add_check_item("Chase mouse", Menu.CHASE)
-	tray_menu.set_item_checked(tray_menu.get_item_index(Menu.CHASE), pet.chase_on)
+	_check(Menu.CHASE, pet.chase_on)
+	tray_menu.add_separator()
+	size_menu = PopupMenu.new()
+	for px: int in SIZE_IDS:
+		size_menu.add_radio_check_item("%d×" % px, SIZE_IDS[px])
+	size_menu.id_pressed.connect(_on_menu)
+	tray_menu.add_child(size_menu)  # a submenu must be a child of its menu
+	tray_menu.add_submenu_node_item("Pet size", size_menu)
+	_show_size_checks(pet.pet_scale())
+	tray_menu.add_check_item("Sound", Menu.SOUND)
+	_check(Menu.SOUND, settings.sound_on)
+	tray_menu.add_check_item("Start with Windows", Menu.AUTOSTART)
+	tray_menu.set_item_disabled(tray_menu.get_item_index(Menu.AUTOSTART), true)  # Phase 7 step 4
+	tray_menu.add_separator()
+	tray_menu.add_item("Help", Menu.HELP)
+	tray_menu.set_item_disabled(tray_menu.get_item_index(Menu.HELP), true)  # Phase 7 step 6
 	if debug_panel != null:
 		tray_menu.add_separator()
 		tray_menu.add_item("Debug panel", Menu.DEBUG)
@@ -166,27 +203,46 @@ func _make_tray() -> void:
 	tray.icon = ImageTexture.create_from_image(img)
 	add_child(tray)
 	tray.menu = tray.get_path_to(tray_menu)
+	tray.pressed.connect(_on_tray_pressed)
+
+
+func _check(id: int, on: bool) -> void:
+	tray_menu.set_item_checked(tray_menu.get_item_index(id), on)
+
+
+func _show_size_checks(px: int) -> void:
+	for p: int in SIZE_IDS:
+		size_menu.set_item_checked(size_menu.get_item_index(SIZE_IDS[p]), p == px)
+
+
+## Left-click on the tray icon = Show/Hide pet (right-click opens the menu).
+func _on_tray_pressed(button: int, _at: Vector2i) -> void:
+	if button == MOUSE_BUTTON_LEFT:
+		_set_pet_shown(not pet.visible)
 
 
 func _on_menu(id: int) -> void:
 	match id:
 		Menu.TOGGLE_PET:
-			if growth_flow.is_evolving():
-				return
-			var on := not pet.visible
-			home.visible = on
-			toolbar.visible = on
-			pet.visible = on  # shown last so it stacks on top of the log and toolbar
-			if not pet.visible:
-				meters_panel.visible = false
-			tray_menu.set_item_text(tray_menu.get_item_index(Menu.TOGGLE_PET),
-				"Hide pet" if pet.visible else "Show pet")
+			_set_pet_shown(not pet.visible)
 		Menu.METERS:
 			_toggle_meters()
 		Menu.RENAME:
 			rename_window.open(pet.roam_area())
 		Menu.CHASE:
 			pet.set_chase(not pet.chase_on)
+		Menu.SIZE_2, Menu.SIZE_3:
+			var px: int = SIZE_IDS.find_key(id)
+			_show_size_checks(px)
+			settings.pet_scale = px
+			settings.save_file()
+			_want_px = px
+			_apply_pet_size()
+		Menu.SOUND:
+			settings.sound_on = not settings.sound_on
+			settings.save_file()
+			_check(Menu.SOUND, settings.sound_on)
+			print("Sound: ", settings.sound_on)
 		Menu.DEBUG:
 			var area := pet.roam_area()
 			debug_panel.position = area.position + (area.size - debug_panel.size) / 2
@@ -196,6 +252,38 @@ func _on_menu(id: int) -> void:
 		Menu.QUIT:
 			state.save_now()
 			get_tree().quit()
+
+
+## Shows/hides the pet, log and toolbar (tray item, tray left-click; later the hotkey).
+## The pet keeps living while hidden. Ignored while the evolution screen is up.
+func _set_pet_shown(on: bool) -> void:
+	if growth_flow.is_evolving() or on == pet.visible:
+		return
+	home.visible = on
+	toolbar.visible = on
+	pet.visible = on  # shown last so it stacks on top of the log and toolbar
+	if not on:
+		meters_panel.visible = false
+	tray_menu.set_item_text(tray_menu.get_item_index(Menu.TOGGLE_PET),
+		"Hide pet" if on else "Show pet")
+
+
+## Tray Pet size (design §9 Round 8 P2): the pet and the log change size in
+## place (same windows, so the stacking order stays; the toolbar, items and
+## bubbles keep their size). Waits while the evolution screen is up or the pet
+## is walking/crawling in or out of the log (its path is set from the old hole);
+## asleep or hiding inside the log is fine.
+func _apply_pet_size() -> void:
+	if _want_px == 0:
+		return
+	if growth_flow.is_evolving() or (pet.in_home() and not pet.is_inside()):
+		return
+	var px := _want_px
+	_want_px = 0
+	home.set_scale_px(px)
+	pet.set_scale(px)
+	_place_home()
+	print("Pet size: %d×" % px)
 
 
 ## Dev (Phase 5 step 4): hide in the log now, or come out if hiding.
@@ -210,7 +298,9 @@ func _on_pet_entered_home() -> void:
 
 
 func _on_chase_changed(on: bool) -> void:
-	tray_menu.set_item_checked(tray_menu.get_item_index(Menu.CHASE), on)
+	_check(Menu.CHASE, on)
+	settings.chase_on = on
+	settings.save_file()
 
 
 # ---------------------------------------------------------------- main window
@@ -224,25 +314,11 @@ func _tuck_root_window() -> void:
 	_apply_tool_window_style()
 
 
+## "Tool window" style on Godot's main window: no taskbar button or Alt+Tab entry
+## (design §4). Done by the DuizWin extension (replaced the Phase 0 PowerShell helper).
 func _apply_tool_window_style() -> void:
-	# Stand-in until the Phase 7 GDExtension: hand the main window's handle to a
-	# PowerShell helper that sets the "tool window" style. Must NOT wait for it:
-	# the helper's hide/show calls need Godot to keep answering window messages,
-	# so waiting here deadlocks (found in the Phase 0 spike).
-	if OS.get_name() != "Windows":
+	if win == null:
 		return
 	var hwnd := DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE,
 		get_window().get_window_id())
-	var ps1 := ProjectSettings.globalize_path("res://main/set_tool_window.ps1")
-	toolwin_proc = OS.execute_with_pipe("powershell.exe", ["-NoProfile", "-ExecutionPolicy",
-		"Bypass", "-File", ps1, "-Hwnd", str(hwnd)], false)
-
-
-func _poll_tool_window_helper() -> void:
-	if toolwin_proc.is_empty() or OS.is_process_running(toolwin_proc.pid):
-		return
-	# Only stdout: reading the already-closed stderr pipe prints a harmless engine error.
-	var out: String = toolwin_proc.stdio.get_as_text()
-	print("Taskbar button hidden (exit %d). %s" % [OS.get_process_exit_code(toolwin_proc.pid),
-		out.strip_edges()])
-	toolwin_proc = {}
+	print("Taskbar button hidden: ", win.set_tool_window(hwnd))

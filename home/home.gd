@@ -11,7 +11,7 @@ const TEX := preload("res://art/home/log.png")
 const FRAMES := 2               # 1 = empty, 2 = pet inside (eyes in the hole)
 const DOOR := Vector2(10, 13)   # hole centre (art px) in Michael's log art (Dec 7); was (7, 12) in the placeholder
 
-var scale_px := 2              # set by main before add_child (tuning [pet] scale)
+var scale_px := 2              # set by main before add_child (pet size); later set_scale_px()
 var margin := Vector2i(8, 0)   # gap from the work area's bottom-right corner (screen px)
 
 var blink_every := 5.0       # seconds between eye blinks while the pet is inside (give or take 1 s)
@@ -37,12 +37,27 @@ func _ready() -> void:
 	_sprite.texture = TEX
 	_sprite.hframes = FRAMES
 	_sprite.centered = false
-	_sprite.scale = Vector2(scale_px, scale_px)
 	add_child(_sprite)
+	_apply_size()
+	window_input.connect(_on_window_input)
+
+
+## Tray "Pet size" (Phase 7): the log is drawn at the pet's size. Same window,
+## resized in place (re-creating windows would change the stacking order).
+## Call place() again afterwards.
+func set_scale_px(px: int) -> void:
+	if px == scale_px:
+		return
+	scale_px = px
+	if is_node_ready():
+		_apply_size()
+
+
+func _apply_size() -> void:
+	_sprite.scale = Vector2(scale_px, scale_px)
 	size = Vector2i(TEX.get_width() / FRAMES, TEX.get_height()) * scale_px
 	mouse_passthrough_polygon = PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0),
 		Vector2(size), Vector2(0, size.y)])
-	window_input.connect(_on_window_input)
 
 
 ## Puts the log near the bottom-right corner of the work area, leaving

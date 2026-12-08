@@ -16,3 +16,13 @@ Thumbs.db
 desktop.ini
 .vscode/
 *.swp
+
+# GDExtension build (native\): godot-cpp is cloned locally; only the built .dll files in bin\ are committed
+native/godot-cpp/
+native/**/*.obj
+native/**/*.o
+native/.sconsign*.dblite
+bin/*.lib
+bin/*.exp
+bin/*.pdb
+bin/*.ilk

@@ -111,6 +111,11 @@ func piece_distance(k: int) -> float:
 
 
 ## Centre of the head frame (art px).
+## Head frame size (art px).
+func head_size() -> Vector2:
+	return _head_size
+
+
 func head_center() -> Vector2:
 	return _head_size / 2.0
 
