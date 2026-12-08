@@ -236,6 +236,18 @@ func head_position() -> Vector2:
 	return _anchor
 
 
+## A point along the body on screen: 0 = head centre, 1 = tail (the body is
+## drawn level with the head; the small bob is ignored).
+func body_point(t: float) -> Vector2:
+	var d := rig.piece_distance(rig.piece_count() - 1) * _scale * clampf(t, 0.0, 1.0)
+	return _anchor + Vector2(-_facing * d, 0)
+
+
+## The tail end on screen.
+func tail_position() -> Vector2:
+	return body_point(1.0)
+
+
 ## How far from an item the head centre stops to reach it with its mouth (screen px).
 func mouth_reach() -> float:
 	return rig.head_center().x * _scale

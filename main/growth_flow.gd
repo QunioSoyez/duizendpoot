@@ -1,0 +1,97 @@
+class_name GrowthFlow
+extends Node
+## What you see when the pet grows (design §5.5): a pop + sparkles at the tail and a
+## "*Name* grew! 6/10" banner; at 15/15 in form 2, sparkles along the whole body and
+## "*Name* is fully grown!". The segment that makes it evolve-ready gets no grow event
+## (the evolve icon, step 4, is its event). Evolving and losing segments play their own
+## events (later steps). Inside the log: the pop comes out of the hole, banner over the log.
+
+const POP_TEX := preload("res://art/fx/pop.png")
+const SPARKLE_TEX := preload("res://art/fx/sparkle.png")
+
+var state: GameState    # all set by main before add_child
+var pet: Pet
+var home: Home
+var care_flow: CareFlow
+var tuning: ConfigFile
+
+var _banner_seconds := 2.5
+var _full_seconds := 4.0
+var _banner_dy := 58.0
+var _form := 0
+var _segs := 0
+var _full := false
+var _banner: BannerWindow
+
+
+func _ready() -> void:
+	_banner_seconds = float(tuning.get_value("grow", "banner_seconds", _banner_seconds))
+	_full_seconds = float(tuning.get_value("grow", "full_seconds", _full_seconds))
+	_banner_dy = float(tuning.get_value("grow", "banner_dy", _banner_dy))
+	_remember()
+	# Connected after main's set_body, so the body is already longer when this runs.
+	state.xp_changed.connect(_on_xp_changed)
+	# Ready / evolved / lost-ready: no grow event; just note the new body.
+	state.evolve_ready_changed.connect(func(_on: bool) -> void: _remember())
+
+
+func _remember() -> void:
+	_form = state.form()
+	_segs = state.segments()
+	_full = state.xp_math.is_fully_grown(state.xp)
+
+
+func _on_xp_changed(_xp: int) -> void:
+	var f := state.form()
+	var s := state.segments()
+	var full := state.xp_math.is_fully_grown(state.xp)
+	if f == _form and s > _segs and pet.visible:
+		if full and not _full:
+			_fully_grown()
+		else:
+			_grew(s, state.xp_math.segments_per_form[f])
+	_form = f
+	_segs = s
+	_full = full
+
+
+func _grew(segs: int, of: int) -> void:
+	var at := home.door_position() if pet.in_home() else pet.tail_position()
+	care_flow.fx(POP_TEX, at, 6.0, 0.5, 0.0, Callable(), 0.4)
+	for i in 3:
+		care_flow.fx(SPARKLE_TEX, at + Vector2(randf_range(-14, 14), randf_range(-10, 4)),
+			24.0, 0.9, randf_range(-12, 12))
+	_show_banner("%s grew!" % state.pet_name, "%d/%d" % [segs, of], _banner_seconds)
+
+
+func _fully_grown() -> void:
+	if pet.in_home():
+		for i in 4:
+			care_flow.fx(SPARKLE_TEX, home.door_position() + Vector2(randf_range(-16, 16), -4),
+				30.0, 1.2, randf_range(-14, 14))
+	else:
+		for i in 8:
+			var p := pet.body_point(i / 7.0)
+			care_flow.fx(SPARKLE_TEX, p + Vector2(randf_range(-6, 6), randf_range(-16, 8)),
+				28.0, 1.4, randf_range(-10, 10))
+	_show_banner("%s is fully grown!" % state.pet_name, "", _full_seconds)
+
+
+func _show_banner(text: String, extra: String, seconds: float) -> void:
+	if is_instance_valid(_banner):
+		_banner.queue_free()
+	_banner = BannerWindow.new()
+	_banner.text = text
+	_banner.extra = extra
+	_banner.life = seconds
+	_banner.area = pet.roam_area()
+	_banner.follow = _banner_point
+	add_child(_banner)
+
+
+## Bottom-centre of the banner: over the head (above the need bubbles), or over the
+## hole while it's in the log.
+func _banner_point() -> Vector2:
+	if pet.in_home():
+		return home.door_position() + Vector2(0, -28)
+	return pet.head_position() + Vector2(0, -_banner_dy)

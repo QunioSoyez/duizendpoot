@@ -812,6 +812,12 @@ func _hearts() -> void:
 			randf_range(-10, 10))
 
 
+## For other flows (growing): same as _fx.
+func fx(tex: Texture2D, at: Vector2, rise: float, life: float,
+		drift := 0.0, follow := Callable(), fade_from := 0.6) -> void:
+	_fx(tex, at, rise, life, drift, follow, fade_from)
+
+
 ## Starts a floating effect window at a screen point (skipped if too many are up).
 ## follow (optional) makes it track a moving point instead of staying at `at`.
 func _fx(tex: Texture2D, at: Vector2, rise: float, life: float,

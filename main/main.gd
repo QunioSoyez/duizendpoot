@@ -9,13 +9,15 @@ extends Node
 const TUNING_PATH := "res://tuning.cfg"
 const TRAY_ICON := "res://spike/tray_icon.png"  # until the real app icon (Phase 7)
 
-enum Menu { TOGGLE_PET, METERS, CHASE, DEBUG, QUIT, HOME_DEV }
+enum Menu { TOGGLE_PET, METERS, CHASE, DEBUG, QUIT, HOME_DEV, RENAME }
 
 var state: GameState
 var pet: Pet
 var home: Home
 var toolbar: CareToolbar
 var care_flow: CareFlow
+var growth_flow: GrowthFlow
+var rename_window: RenameWindow
 var _placed_area := Rect2i()  # work area the home was last placed in
 var meters_panel: MetersPanel
 var debug_panel: DebugPanel
@@ -68,6 +70,13 @@ func _ready() -> void:
 	care_flow.item_scale = maxi(1, int(tuning.get_value("pet", "item_scale", 1)))
 	add_child(care_flow)
 	home.clicked.connect(care_flow.on_log_clicked)
+	growth_flow = GrowthFlow.new()
+	growth_flow.state = state
+	growth_flow.pet = pet
+	growth_flow.home = home
+	growth_flow.care_flow = care_flow
+	growth_flow.tuning = tuning
+	add_child(growth_flow)
 	pet.entered_home.connect(_on_pet_entered_home)
 
 	meters_panel = MetersPanel.new()
@@ -76,6 +85,10 @@ func _ready() -> void:
 	add_child(meters_panel)
 	pet.clicked.connect(_on_pet_clicked)
 	meters_panel.close_pressed.connect(_toggle_meters)
+
+	rename_window = RenameWindow.new()
+	rename_window.state = state
+	add_child(rename_window)
 
 	if OS.is_debug_build():
 		debug_panel = DebugPanel.new()
@@ -121,6 +134,7 @@ func _make_tray() -> void:
 	tray_menu = PopupMenu.new()
 	tray_menu.add_item("Hide pet", Menu.TOGGLE_PET)
 	tray_menu.add_item("Meters", Menu.METERS)
+	tray_menu.add_item("Rename…", Menu.RENAME)
 	tray_menu.add_check_item("Chase mouse", Menu.CHASE)
 	tray_menu.set_item_checked(tray_menu.get_item_index(Menu.CHASE), pet.chase_on)
 	if debug_panel != null:
@@ -153,6 +167,8 @@ func _on_menu(id: int) -> void:
 				"Hide pet" if pet.visible else "Show pet")
 		Menu.METERS:
 			_toggle_meters()
+		Menu.RENAME:
+			rename_window.open(pet.roam_area())
 		Menu.CHASE:
 			pet.set_chase(not pet.chase_on)
 		Menu.DEBUG:

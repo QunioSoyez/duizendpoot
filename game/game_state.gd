@@ -15,6 +15,8 @@ signal evolve_ready_changed(on: bool)
 ## Time away cost segments (design §5.4). info = pending_neglect.
 signal neglected(info: Dictionary)
 
+const NAME_MAX := 16  # fits the meters panel and the banners
+
 var pet_name := "Duizendpoot"
 var xp := 0
 var meters: Meters
@@ -290,6 +292,26 @@ func cheer_up() -> void:
 
 func set_meter(n: String, value: float) -> void:
 	meters.set_meter(n, value)
+	meters_changed.emit()
+
+
+## A typed name, cleaned up: spaces trimmed, at most NAME_MAX characters,
+## blank keeps the old name.
+static func clean_name(text: String, old: String) -> String:
+	var t := text.strip_edges()
+	if t.is_empty():
+		return old
+	return t.left(NAME_MAX).strip_edges()
+
+
+## Tray Rename: saved right away; the meters panel shows it.
+func rename(text: String) -> void:
+	var n := clean_name(text, pet_name)
+	if n == pet_name:
+		return
+	print("Renamed: %s -> %s" % [pet_name, n])
+	pet_name = n
+	save_now()
 	meters_changed.emit()
 
 
