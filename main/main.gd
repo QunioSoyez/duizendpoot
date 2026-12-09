@@ -13,7 +13,7 @@ extends Node
 ##   C:\games\GODOT\Godot_v4.6.2-stable_win64_console.exe --path .
 
 const TUNING_PATH := "res://tuning.cfg"
-const TRAY_ICON := "res://spike/tray_icon.png"  # until the real app icon (Phase 7)
+const TRAY_ICON := "res://art/ui/tray_icon.png"  # form 0 head, made by tools\art\make_icons.py
 
 enum Menu { TOGGLE_PET, METERS, CHASE, DEBUG, QUIT, HOME_DEV, RENAME, SOUND, AUTOSTART, HELP,
 	SIZE_2, SIZE_3 }
@@ -238,8 +238,7 @@ func _make_tray() -> void:
 
 	tray = StatusIndicator.new()
 	tray.tooltip = "Duizendpoot"
-	var img := Image.load_from_file(ProjectSettings.globalize_path(TRAY_ICON))
-	tray.icon = ImageTexture.create_from_image(img)
+	tray.icon = load(TRAY_ICON)  # the imported texture (the PNG itself isn't in an exported build)
 	add_child(tray)
 	tray.menu = tray.get_path_to(tray_menu)
 	tray.pressed.connect(_on_tray_pressed)
