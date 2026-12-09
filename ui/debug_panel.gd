@@ -7,6 +7,7 @@ extends Window
 const SPEEDS := [1.0, 10.0, 100.0]
 
 signal play_evolution  # "Play evolution": main hands it to GrowthFlow
+signal say_hello  # "Hello banner": main shows the first-start banner again
 
 var state: GameState  # set by main before add_child
 
@@ -160,6 +161,7 @@ func _build() -> void:
 		state.save_now()
 		print("Saved: ", ProjectSettings.globalize_path(state.store.path)))
 	_button(save_row, "Reset pet", func() -> void: state.reset_pet())
+	_button(save_row, "Hello banner", func() -> void: say_hello.emit())
 
 
 func _row(parent: Control, text: String) -> HBoxContainer:

@@ -293,6 +293,18 @@ func _sfx(sound_name: String) -> void:
 		sound.play(sound_name)
 
 
+## A banner over the pet from outside (the first-start hello, Phase 7 step 6).
+func show_banner(text: String, extra: String, seconds: float) -> void:
+	_show_banner(text, extra, seconds)
+
+
+## True when a banner over the pet can be seen and nothing else is playing: the pet
+## is shown and out of the log, no evolution, no sad event waiting or playing.
+func can_greet() -> bool:
+	return pet.visible and not pet.in_home() and not is_evolving() and not _sad_busy \
+		and state.pending_neglect.is_empty() and pet.state != Pet.State.DRAG
+
+
 func _show_banner(text: String, extra: String, seconds: float) -> void:
 	if is_instance_valid(_banner):
 		_banner.queue_free()

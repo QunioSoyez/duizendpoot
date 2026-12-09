@@ -7,6 +7,8 @@ extends Node
 ## GDExtension (bin\, source in native\): tool window, single instance, the Ctrl+Alt+D hide
 ## hotkey, hiding while another app is full-screen, Start with Windows. Without it the
 ## app still runs, minus those features. The pet lives in its own child window.
+## Tray Help opens the owner guide (ui\help_window.gd, text in ui\help_text.gd); on
+## first start a "Hi! I'm *Name*..." banner points there (settings first_run_done).
 ## Run from the repo root:
 ##   C:\games\GODOT\Godot_v4.6.2-stable_win64_console.exe --path .
 
@@ -26,6 +28,7 @@ var care_flow: CareFlow
 var growth_flow: GrowthFlow
 var sound: Sound
 var rename_window: RenameWindow
+var help_window: HelpWindow
 var _placed_area := Rect2i()  # work area the home was last placed in
 var meters_panel: MetersPanel
 var debug_panel: DebugPanel
@@ -42,6 +45,11 @@ var _fullscreen_hidden := false
 var _fullscreen_every := 1.0  # tuning [fullscreen] check_seconds
 var _fullscreen_t := 0.0
 var _last_fg_info := ""  # dev runs: what the full-screen check last saw (printed when it changes)
+var _hotkey_text := ""  # the hide hotkey as Help shows it ("" = not registered)
+var _hello_t := -1.0  # seconds until the first-start hello banner (< 0 = none waiting)
+var _hello_seconds := 8.0  # tuning [help]
+var _grace_days := 3  # for Help: tuning [neglect] grace_hours / 24
+var _low_meter := 25  # for Help: tuning [emotes] low
 
 
 func _ready() -> void:
@@ -134,10 +142,19 @@ func _ready() -> void:
 	rename_window.state = state
 	add_child(rename_window)
 
+	help_window = HelpWindow.new()
+	add_child(help_window)
+	_hello_seconds = float(tuning.get_value("help", "hello_seconds", _hello_seconds))
+	_grace_days = roundi(float(tuning.get_value("neglect", "grace_hours", 72.0)) / 24.0)
+	_low_meter = roundi(float(tuning.get_value("emotes", "low", 25.0)))
+	if not settings.first_run_done:
+		_hello_t = maxf(0.0, float(tuning.get_value("help", "hello_delay", 2.0)))
+
 	if OS.is_debug_build():
 		debug_panel = DebugPanel.new()
 		debug_panel.state = state
 		debug_panel.play_evolution.connect(func() -> void: growth_flow.play_evolution())
+		debug_panel.say_hello.connect(func() -> void: _hello_t = 0.0)
 		debug_panel.visible = false
 		add_child(debug_panel)
 
@@ -154,6 +171,7 @@ func _process(delta: float) -> void:
 	if pet.roam_area() != _placed_area:
 		_place_home()  # work area changed (display scale, taskbar)
 	_apply_pet_size()
+	_hello_step(delta)
 	if meters_panel.visible:
 		meters_panel.follow(pet.screen_rect(), pet.roam_area())
 
@@ -209,7 +227,6 @@ func _make_tray() -> void:
 	tray_menu.set_item_disabled(tray_menu.get_item_index(Menu.AUTOSTART), not _autostart_allowed())
 	tray_menu.add_separator()
 	tray_menu.add_item("Help", Menu.HELP)
-	tray_menu.set_item_disabled(tray_menu.get_item_index(Menu.HELP), true)  # Phase 7 step 6
 	if debug_panel != null:
 		tray_menu.add_separator()
 		tray_menu.add_item("Debug panel", Menu.DEBUG)
@@ -270,6 +287,8 @@ func _on_menu(id: int) -> void:
 			print("Sound: ", settings.sound_on)
 		Menu.AUTOSTART:
 			_toggle_autostart()
+		Menu.HELP:
+			_toggle_help()
 		Menu.DEBUG:
 			var area := pet.roam_area()
 			debug_panel.position = area.position + (area.size - debug_panel.size) / 2
@@ -303,6 +322,7 @@ func _refresh_shown() -> void:
 		return
 	if not on:
 		meters_panel.visible = false
+		help_window.close()  # (screen sharing: nothing of ours left on screen)
 		care_flow.put_away_items("put away, pet hidden")
 	home.visible = on
 	toolbar.visible = on
@@ -320,6 +340,7 @@ func _register_hotkey(keys: String) -> void:
 	if hk.is_empty():
 		push_warning("Hide hotkey \"%s\" not understood (tuning [hotkey] keys); no hotkey." % keys)
 	elif win.register_hotkey(int(hk["mods"]), int(hk["vk"])):
+		_hotkey_text = keys
 		print("Hide hotkey: ", keys)
 	else:
 		push_warning("Hide hotkey %s is taken by another app; use the tray icon to hide the pet." % keys)
@@ -378,6 +399,36 @@ func _apply_pet_size() -> void:
 	pet.set_scale(px)
 	_place_home()
 	print("Pet size: %d×" % px)
+
+
+# ---------------------------------------------------------------- Help (Phase 7 step 6)
+
+## Tray Help: opens the Help window in the middle of the work area, or closes it.
+## Ignored while the evolution screen is up (it would pop up over it).
+func _toggle_help() -> void:
+	if growth_flow.is_evolving():
+		return
+	help_window.info = {"name": state.pet_name, "hotkey": _hotkey_text,
+		"grace_days": _grace_days, "low": _low_meter}
+	help_window.toggle(pet.roam_area())
+
+
+## First start (design §9 Round 8 P9): "Hi! I'm *Name*. Right-click my tray icon for
+## Help." over the pet, hello_delay s after start, or as soon as it can be seen (not
+## hidden, not in the log, nothing else playing). Shown once (settings first_run_done).
+func _hello_step(delta: float) -> void:
+	if _hello_t < 0.0:
+		return
+	_hello_t -= delta
+	if _hello_t > 0.0 or not growth_flow.can_greet():
+		return
+	_hello_t = -1.0
+	var words := HelpText.hello(state.pet_name)
+	growth_flow.show_banner(words[0], words[1], _hello_seconds)
+	if not settings.first_run_done:
+		settings.first_run_done = true
+		settings.save_file()
+	print("Hello banner shown")
 
 
 ## Dev (Phase 5 step 4): hide in the log now, or come out if hiding.
