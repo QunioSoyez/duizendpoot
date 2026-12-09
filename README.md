@@ -50,8 +50,16 @@ A greyed-out item is resting; the number is the seconds left. Drop an item on th
 - [Godot 4](https://godotengine.org/) (GDScript)
 
 ## Install (once released)
-Download the installer from [Releases](https://github.com/QunioSoyez/duizendpoot/releases).
+Download `Duizendpoot-<version>-setup.exe` from [Releases](https://github.com/QunioSoyez/duizendpoot/releases) and run it (Windows 10 or 11, 64-bit). It installs just for you (no admin rights) with a Start menu shortcut, and can start the pet with Windows.
 The installer isn't code-signed yet, so Windows SmartScreen may warn about an "unknown publisher". Click **More info → Run anyway** to continue.
+Uninstalling (Settings → Apps → Installed apps) keeps your pet: the save stays in `%APPDATA%\Duizendpoot`.
+
+## Building a release
+Needs the Godot 4.6.2 export templates (editor: Editor → Manage Export Templates) and [Inno Setup 6](https://jrsoftware.org/isinfo.php). From the repo root:
+1. Release DLL (only after C++ changes): `cd native`, then `scons target=template_release`.
+2. Export: `Godot_v4.6.2-stable_win64_console.exe --headless --path . --export-release "Windows Desktop" build\Duizendpoot.exe` (writes the exe and the DuizWin DLL to `build\`).
+3. Installer: `ISCC.exe installer\duizendpoot.iss` (writes `dist\Duizendpoot-<version>-setup.exe`).
+Bump the version in `project.godot`, `export_presets.cfg` (file and product version) and `installer\duizendpoot.iss` together. Icons come from `tools\art\make_icons.py`.
 
 ## License
 - **Code:** MIT. See [LICENSE](LICENSE).
