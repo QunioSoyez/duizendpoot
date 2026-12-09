@@ -7,6 +7,7 @@ Python 3 + Pillow + numpy. See `art/SPEC.md` for what the art must look like.
 | `pixel.py` | Shared palette (writes `art/palette.gpl`) and image helpers |
 | `make_placeholders.py` | Placeholder sheets for every file in SPEC §7, plus each form's `form.json` |
 | `prep_form0.py` | Shrinks `working/duizendpoot-0.png` 10× to the palette, cuts the head, builds the segment (idle + 6-frame walk) and tail; overwrites those placeholders |
+| `prep_forms12.py` | Forms 1 and 2 drafts from the real form 0 head (`python tools/art/prep_forms12.py <art folder>`, `art` = the repo for real): head_idle, segment idle + walk, tail_idle, form.json; refills the other head_* placeholders at the new size. Not part of `build_art.py` |
 | `build_preview.py` | Writes a self-contained `preview.html` (live walking pet, all sheets, palette) |
 | `build_art.py` | Runs all of the above in order |
 

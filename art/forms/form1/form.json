@@ -5,12 +5,12 @@
   "max_grown": 10,
   "head": {
     "frame": [
-      24,
-      24
+      29,
+      29
     ],
     "neck": [
-      21,
-      18
+      16,
+      24
     ],
     "anims": {
       "idle": {
@@ -114,5 +114,10 @@
       ]
     ]
   },
-  "real_art": []
+  "real_art": [
+    "head_idle",
+    "segment_walk",
+    "segment_idle",
+    "tail_idle"
+  ]
 }

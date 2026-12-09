@@ -1,6 +1,6 @@
 # Duizendpoot — Sprite Sheet Spec
 
-> Last updated: December 6, 2026 (v1.1 — Phase 1: drop-in steps in §10; form 0 head frame is 20×22).
+> Last updated: December 8, 2026 (v1.2 — forms 1 and 2 drafted by `tools\art\prep_forms12.py` from the form 0 head: head, segment and tail are real; heads came out bigger than planned, see §3. v1.1 — Phase 1: drop-in steps in §10; form 0 head frame is 20×22).
 > Design: `duizendpoot-design.md` §5.4 (growth) and §6 (art) in the wiki folder.
 > All sizes are in **art pixels** (the size the art is drawn at). On screen everything is shown at exactly **2×** (or 3× with the Pet size tray option).
 > Numbers marked *(starting)* may shift by a pixel or two when form 0 is cut from its reference. The final numbers live in each form's `form.json`, not in code.
@@ -42,9 +42,9 @@ Each form is built from **3 pieces**. The body is one segment, drawn and animate
 
 | | Form 0 | Form 1 | Form 2 (final) |
 | --- | --- | --- | --- |
-| Head frame | 20×20 | 24×24 | 28×28 |
+| Head frame | 20×22 | 29×29 (twig antlers, cap, shell) | 38×28 (helmet + wings) |
 | Segment frame | 9×16 | 10×18 | 11×20 |
-| Band width inside the segment frame | 5 | 6 | 6 |
+| Band width inside the segment frame | 5 | 6 | 7 |
 | Tail frame | 10×12 | 12×14 | 14×16 |
 | Pitch (distance between segments) | 4 | 4 | 5 |
 | Base segments | 6 | 6 | 6 |
@@ -53,6 +53,7 @@ Each form is built from **3 pieces**. The body is one segment, drawn and animate
 | Fully grown length on screen at 2× | ~176 px | ~192 px | ~280 px |
 
 - Each segment frame is a bit wider than its band so the legs have room to swing.
+- *(Dec 8:)* form 1 and 2 pieces are drafts built by `tools\art\prep_forms12.py` from the real form 0 head (same face and eyes, widened; sharper brows; gear from `working\duizendpoot-1.png` / `-2.png` redrawn side-on). Form 1: mossy cap with a teal rim, snail-shell curl, twig antlers with leaves, cat mouth; green/teal bands, orange legs. Form 2: armoured helmet with plate seams and a goggle band, hood down the back, dragonfly wings drawn into the head frame (no flutter yet); teal/armour bands with a plate edge, teal legs with orange feet, tail with an armour cuff. Their expression sheets are copies of the idle head until drawn (not in `real_art`, so the game shows `head_idle`).
 - A form that has just evolved starts with its base body, so it is **shorter** than the fully grown form before it (e.g. form 0 fully grown ~176 px → form 1 base ~112 px). That follows design answer F2 (new form starts with its base body). The new form's bigger head and segments still make it look more grown up.
 - The pet window and its clickable shape are resized whenever the segment count or form changes (design §4).
 
@@ -89,7 +90,7 @@ FPS values are starting points; they're set per animation in `form.json`.
 Grow-a-segment pop and sparkle, evolve flash and sparkles, "fully grown" sparkles, Zzz's, bubbles. These are Godot particles, with small sprite textures listed in §6.
 
 ### Form extras (later)
-Form 2's small wings may become a 4th piece (`wings_idle.png`, `wings_flutter.png`) attached behind the head. Decide when form 2 is redrawn.
+Form 2's small wings may become a 4th piece (`wings_idle.png`, `wings_flutter.png`) attached behind the head. *(Decided Dec 8: drawn into the head frame for now; a separate fluttering piece can come later.)*
 
 ---
 
