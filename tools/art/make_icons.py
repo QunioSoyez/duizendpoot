@@ -1,7 +1,7 @@
 """App and tray icons (Phase 7 step 7, design §9 Round 8 P10).
 
-- art/ui/app_icon.ico: the exe, Start menu and installer icon. 256 and 48 px = the
-  centipede cut from the logo (head and front of the body, no lettering); 32 and 16 px =
+- art/ui/app_icon.ico: the exe, Start menu and installer icon. 256, 128, 64 and 48 px =
+  the centipede cut from the logo (head and front of the body, no lettering); 32 and 16 px =
   the form 0 pixel head, which stays readable that small (Michael's pick, Dec 8).
 - art/ui/tray_icon.png: the tray icon, the form 0 head on a 24x24 square at 2x (48x48,
   hard pixels; Windows shrinks it to the tray size).
@@ -23,7 +23,7 @@ HEAD = os.path.join("art", "forms", "form0", "head_idle.png")
 OUT_ICO = os.path.join("art", "ui", "app_icon.ico")
 OUT_TRAY = os.path.join("art", "ui", "tray_icon.png")
 PIXEL_SIZES = (16, 32)
-LOGO_SIZES = (48, 256)
+LOGO_SIZES = (48, 64, 128, 256)  # Godot's export warns if 64 or 128 is missing
 TRAY_SQUARE = 24
 TRAY_SCALE = 2
 
