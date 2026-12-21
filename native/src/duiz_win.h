@@ -20,6 +20,10 @@ public:
 
 	// "Tool window" style on a window: no taskbar button, no Alt+Tab entry.
 	bool set_tool_window(int64_t hwnd);
+	// Lets every click through a window to whatever is under it, other apps and the desktop
+	// included, without clipping what it draws. Call again each time the window is shown
+	// (Godot makes a new one).
+	bool set_click_through(int64_t hwnd);
 	// True if this is the only running copy (holds a named mutex until the app quits).
 	bool claim_single_instance(const String &name);
 	// Global hotkey (Win32 MOD_* flags, virtual-key code). False if another app owns it.

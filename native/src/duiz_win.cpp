@@ -49,6 +49,7 @@ std::wstring wide(const String &s) {
 
 void DuizWin::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_tool_window", "hwnd"), &DuizWin::set_tool_window);
+	ClassDB::bind_method(D_METHOD("set_click_through", "hwnd"), &DuizWin::set_click_through);
 	ClassDB::bind_method(D_METHOD("claim_single_instance", "name"), &DuizWin::claim_single_instance);
 	ClassDB::bind_method(D_METHOD("register_hotkey", "mods", "vk"), &DuizWin::register_hotkey);
 	ClassDB::bind_method(D_METHOD("unregister_hotkey"), &DuizWin::unregister_hotkey);
@@ -88,6 +89,25 @@ bool DuizWin::set_tool_window(int64_t hwnd) {
 	ShowWindow(h, SW_SHOWNOACTIVATE);
 	LONG_PTR after = GetWindowLongPtrW(h, GWL_EXSTYLE);
 	return (after & WS_EX_TOOLWINDOW) != 0;
+#else
+	return false;
+#endif
+}
+
+bool DuizWin::set_click_through(int64_t hwnd) {
+#ifdef _WIN32
+	HWND h = reinterpret_cast<HWND>(static_cast<intptr_t>(hwnd));
+	if (!IsWindow(h)) {
+		return false;
+	}
+	// Both styles are needed: WS_EX_TRANSPARENT alone doesn't pass clicks to other apps.
+	const LONG_PTR want = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+	SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) | want);
+	// A layered window stays invisible until its opacity is set (255 = as drawn).
+	if (!SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA)) {
+		return false;
+	}
+	return (GetWindowLongPtrW(h, GWL_EXSTYLE) & want) == want;
 #else
 	return false;
 #endif

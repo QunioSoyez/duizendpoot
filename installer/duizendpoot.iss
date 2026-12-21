@@ -9,7 +9,7 @@
 ; Keep AppVersion in step with project.godot config/version and the export preset versions.
 
 #define AppName "Duizendpoot"
-#define AppVersion "0.1.0"
+#define AppVersion "0.1.1"
 #define AppExe "Duizendpoot.exe"
 #define AppDll "duiz_win.windows.template_release.x86_64.dll"
 ; Same as main.gd RUN_NAME and claim_single_instance()

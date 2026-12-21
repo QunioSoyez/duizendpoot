@@ -21,6 +21,11 @@ signal entered_home   # crawled all the way into the log (now hidden inside)
 signal left_home      # all the way out of the log and walking about again
 signal home_cancelled # picked up on its way to the log
 
+## Clickable shape just outside any window: nothing in the window takes clicks (or is
+## drawn). mouse_passthrough on its own only lets clicks through to our OWN windows on
+## Windows, not to the desktop or other apps.
+const NO_CLICK_SHAPE: PackedVector2Array = [Vector2(-3, -3), Vector2(-2, -3), Vector2(-2, -2),
+	Vector2(-3, -2)]
 const CLICK_SLOP := 4.0  # screen px the mouse may move during a click before it counts as a drag
 
 enum State { WANDER, CHASE, TURN, DRAG }
@@ -860,7 +865,9 @@ func _body_offsets() -> PackedInt32Array:
 ## Only re-sent to Windows when it actually changes.
 func _update_click_shape(offsets: PackedInt32Array) -> void:
 	var pts: PackedVector2Array
-	if _outline_shape:
+	if home_step == HomeStep.INSIDE:
+		pts = NO_CLICK_SHAPE  # hidden in the log: leave the desktop beside it clickable
+	elif _outline_shape:
 		pts = _outline(offsets, _click_pad + _wiggle_amp() * _scale)
 	else:
 		pts = PackedVector2Array([Vector2.ZERO, Vector2(_win_size.x, 0),

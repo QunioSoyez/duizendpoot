@@ -26,7 +26,22 @@ func _init() -> void:
 	always_on_top = true
 	unresizable = true
 	unfocusable = true
-	mouse_passthrough = true  # whole window click-through (a passthrough polygon would clip drawing)
+	mouse_passthrough = true  # (only passes clicks to our own windows; see let_clicks_through)
+	visibility_changed.connect(func() -> void: let_clicks_through(self))
+
+
+## Lets clicks through a whole window to the desktop and other apps (DuizWin; a
+## passthrough polygon would clip drawing). Godot makes a new Windows window each time
+## one is shown, so this runs every time it becomes visible. Also used by BannerWindow.
+static func let_clicks_through(w: Window) -> bool:
+	if not w.visible or not ClassDB.class_exists("DuizWin"):
+		return false
+	var win: RefCounted = ClassDB.instantiate("DuizWin")
+	var hwnd := DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE, w.get_window_id())
+	if win.has_method("set_click_through") and win.set_click_through(hwnd):
+		return true
+	push_warning("%s: clicks can't pass through it (DuizWin DLL out of date?)." % w.title)
+	return false
 
 
 func _ready() -> void:

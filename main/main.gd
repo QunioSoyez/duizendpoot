@@ -2,8 +2,8 @@ extends Node
 ## App entry point. Loads the game state (save + time away), creates the pet,
 ## the log home with the care toolbar, the meters panel and (dev builds) the debug panel, sets up the tray icon
 ## (menu order: design §4 / §9 Round 8; app settings in settings.cfg, game\settings.gd), and hides Godot's main window
-## (shrunk to 1x1, click-through, "tool window" style so it has no taskbar
-## button or Alt+Tab entry; design §4). Windows-only calls go through the DuizWin
+## (no clickable area, "tool window" style so it has no taskbar button or
+## Alt+Tab entry; design §4). Windows-only calls go through the DuizWin
 ## GDExtension (bin\, source in native\): tool window, single instance, the Ctrl+Alt+D hide
 ## hotkey, hiding while another app is full-screen, Start with Windows. Without it the
 ## app still runs, minus those features. The pet lives in its own child window.
@@ -452,10 +452,17 @@ func _on_chase_changed(on: bool) -> void:
 func _tuck_root_window() -> void:
 	var root := get_window()
 	var area := DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen())
-	root.mouse_passthrough = true
-	root.size = Vector2i(1, 1)
+	root.size = Vector2i(1, 1)  # Godot keeps its main window at 64x64 or more
 	root.position = area.position
+	_make_unclickable(root)
 	_apply_tool_window_style()
+
+
+## The main window is always there, on top, in the corner of the work area: it must
+## never take a click (it blocked the Recycle Bin, Dec 20). See Pet.NO_CLICK_SHAPE.
+func _make_unclickable(w: Window) -> void:
+	w.mouse_passthrough = true
+	w.mouse_passthrough_polygon = Pet.NO_CLICK_SHAPE
 
 
 ## "Tool window" style on Godot's main window: no taskbar button or Alt+Tab entry

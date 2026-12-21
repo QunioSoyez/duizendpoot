@@ -28,7 +28,8 @@ func _init() -> void:
 	always_on_top = true
 	unresizable = true
 	unfocusable = true
-	mouse_passthrough = true  # whole window click-through
+	mouse_passthrough = true
+	visibility_changed.connect(func() -> void: FxWindow.let_clicks_through(self))
 	size = Vector2i(1, 1)
 
 
